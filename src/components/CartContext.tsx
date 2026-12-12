@@ -11,6 +11,7 @@ import {
 import Image from "next/image";
 import Link from "next/link";
 import { CheckCircle2, ShoppingCart, X, ArrowRight } from "lucide-react";
+import { shouldBypassNextImageOptimizer } from "@/lib/image-url";
 
 export interface CartItem {
   productId: string;
@@ -136,6 +137,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
                     src={lastAddedItem.image}
                     alt={lastAddedItem.name}
                     fill
+                    unoptimized={shouldBypassNextImageOptimizer(lastAddedItem.image)}
                     className="object-cover"
                   />
                 ) : (

@@ -192,6 +192,8 @@ export default function AdminCustomersPage() {
     (v) =>
       v.ip.includes(search) ||
       v.path.toLowerCase().includes(search.toLowerCase()) ||
+      (v.pageTitle && v.pageTitle.toLowerCase().includes(search.toLowerCase())) ||
+      (v.productName && v.productName.toLowerCase().includes(search.toLowerCase())) ||
       v.userName.toLowerCase().includes(search.toLowerCase()) ||
       (v.userEmail && v.userEmail.toLowerCase().includes(search.toLowerCase())) ||
       v.device.toLowerCase().includes(search.toLowerCase())
@@ -562,6 +564,7 @@ export default function AdminCustomersPage() {
                       <th className="px-6 py-4">Visitor Identity</th>
                       <th className="px-6 py-4">IP Address</th>
                       <th className="px-6 py-4">Page Visited</th>
+                      <th className="px-6 py-4">Product Visited</th>
                       <th className="px-6 py-4">Device & Browser</th>
                       <th className="px-6 py-4">Time</th>
                       <th className="px-6 py-4">Control & Action</th>
@@ -601,9 +604,46 @@ export default function AdminCustomersPage() {
 
                             {/* Page Visited */}
                             <td className="px-6 py-4">
-                              <span className="inline-flex items-center gap-1 rounded-lg bg-gray-100 px-2 py-1 font-mono text-[11px] text-gray-800 dark:bg-gray-700 dark:text-gray-200">
-                                {v.path}
-                              </span>
+                              <div>
+                                {v.pageTitle && (
+                                  <p className="font-semibold text-gray-900 dark:text-white mb-0.5">
+                                    {v.pageTitle}
+                                  </p>
+                                )}
+                                <span className="inline-flex items-center gap-1 rounded-lg bg-gray-100 px-2 py-1 font-mono text-[11px] text-gray-800 dark:bg-gray-700 dark:text-gray-200">
+                                  {v.path}
+                                </span>
+                              </div>
+                            </td>
+
+                            {/* Product Visited */}
+                            <td className="px-6 py-4">
+                              {v.productId && v.productName ? (
+                                <div className="flex items-center gap-2">
+                                  {v.productImage && (
+                                    <img
+                                      src={v.productImage}
+                                      alt={v.productName}
+                                      className="h-8 w-8 rounded-lg object-cover border border-gray-200 dark:border-gray-700 shrink-0"
+                                    />
+                                  )}
+                                  <div className="min-w-0">
+                                    <Link
+                                      href={`/product/${v.productId}`}
+                                      target="_blank"
+                                      className="font-semibold text-indigo-600 dark:text-indigo-400 hover:underline block truncate max-w-[180px]"
+                                    >
+                                      {v.productName}
+                                    </Link>
+                                    <p className="text-[10px] text-gray-500 dark:text-gray-400">
+                                      {v.productCategory || "Product"}
+                                      {v.productPrice ? ` • ₹${Number(v.productPrice).toLocaleString("en-IN")}` : ""}
+                                    </p>
+                                  </div>
+                                </div>
+                              ) : (
+                                <span className="text-gray-400">—</span>
+                              )}
                             </td>
 
                             {/* Device & Browser */}
@@ -650,7 +690,7 @@ export default function AdminCustomersPage() {
                       })
                     ) : (
                       <tr>
-                        <td colSpan={6} className="p-12 text-center text-gray-500">
+                        <td colSpan={7} className="p-12 text-center text-gray-500">
                           <Globe size={28} className="mx-auto mb-2 text-gray-400" />
                           <p className="font-semibold text-gray-800 dark:text-gray-200">No visitor activity recorded yet.</p>
                           <p className="text-xs text-gray-400 mt-1">Visitors browsing your store will automatically appear here in real-time.</p>

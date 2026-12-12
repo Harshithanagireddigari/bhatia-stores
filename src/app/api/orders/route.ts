@@ -3,13 +3,16 @@ import { db } from "@/db";
 import { orders, orderItems, paymentOrders, storeSettings, offers, products } from "@/db/schema";
 import { getSessionUser, isUserRestricted } from "@/lib/auth";
 import { v4 as uuidv4 } from "uuid";
-import { and, eq, gt, gte, inArray, isNull, or } from "drizzle-orm";
+import { and, desc, eq, gt, gte, inArray, isNull, or } from "drizzle-orm";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { isRateLimited } from "@/lib/rate-limit";
 import { sendOrderNotifications, sendLowStockAlertEmail } from "@/lib/order-email";
 import { createShiprocketOrder, getShiprocketCredentials } from "@/lib/shiprocket";
 import { notifyAdmin } from "@/lib/notifications";
 import { sendCustomerOrderWhatsAppSMS } from "@/lib/whatsapp-sms";
+import { calculateOrderPricing, getBillingSettings, type StoreControls } from "@/lib/order-pricing";
+import { enqueueBackgroundTask } from "@/lib/task-queue";
+import { recordRequestMetric } from "@/lib/monitoring";
 
 export async function GET() {
   const user = await getSessionUser();
@@ -17,7 +20,7 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const query = db.select().from(orders).orderBy(orders.createdAt);
+  const query = db.select().from(orders).orderBy(desc(orders.createdAt));
 
   if (user.role === "customer") {
     const all = await query;
@@ -118,10 +121,14 @@ export async function POST(req: Request) {
       }
     }
 
-    const finalTotal = Math.max(0, subtotal - discount);
-
     const storeControl = await db.select().from(storeSettings).where(eq(storeSettings.key, "store")).limit(1);
-    const controls = (storeControl[0]?.value || {}) as { prepaidEnabled?: boolean; codEnabled?: boolean; codLimit?: string };
+    const controls = (storeControl[0]?.value || {}) as StoreControls;
+    const pricing = calculateOrderPricing({
+      subtotal,
+      discount,
+      billing: getBillingSettings(controls),
+    });
+    const finalTotal = pricing.total;
     if (paymentMethod === "cod") {
       if (controls.codEnabled === false) return NextResponse.json({ error: "Cash on delivery is currently unavailable" }, { status: 400 });
       const codLimit = Number(controls.codLimit);
@@ -213,24 +220,26 @@ export async function POST(req: Request) {
         const updatedStock = Math.max(0, item.product.stock - item.quantity);
         await tx.update(products).set({ stock: updatedStock }).where(eq(products.id, item.product.id));
 
-        // Automatically trigger low stock alert to owner when stock < 10
+        // Queue low-stock alert to owner asynchronously when stock < 10
         if (updatedStock < 10) {
-          void sendLowStockAlertEmail({
-            id: item.product.id,
-            name: item.product.name,
-            stock: updatedStock,
-            image: item.product.image,
-            price: item.product.price,
-          }).catch((err) => console.error("Low stock email dispatch error:", err));
+          enqueueBackgroundTask(`low-stock-alert:${item.product.id}`, () =>
+            sendLowStockAlertEmail({
+              id: item.product.id,
+              name: item.product.name,
+              stock: updatedStock,
+              image: item.product.image,
+              price: item.product.price,
+            })
+          );
         }
       }
     });
 
     const created = await db.select().from(orders).where(eq(orders.id, orderId)).limit(1);
 
-    // 1. Email notifications to customer & store owner
-    try {
-      await sendOrderNotifications({
+    // Dispatch customer/admin notifications and courier sync via bounded background queue
+    enqueueBackgroundTask(`order-email:${orderId}`, () =>
+      sendOrderNotifications({
         id: orderId,
         customerName,
         customerEmail,
@@ -240,79 +249,79 @@ export async function POST(req: Request) {
         city: city || "",
         phone,
         items: verifiedItems.map(({ product, quantity }) => ({ productName: product.name, quantity, price: product.price })),
-      });
-    } catch (error) {
-      console.error("Order notification error:", error);
-    }
+      })
+    );
 
-    // 2. In-App Bell Notification for Admin Dashboard & Admin Email Alert
-    void notifyAdmin({
-      type: "order_placed",
-      title: `New Order #${orderId.slice(0, 8).toUpperCase()} Received`,
-      message: `${customerName} placed a new ${paymentMethod.toUpperCase()} order worth ₹${finalTotal.toFixed(2)} (${verifiedItems.length} items).`,
-      link: "/admin/orders",
-      details: {
-        orderId,
-        customerName,
-        customerEmail,
+    enqueueBackgroundTask(`admin-notify:${orderId}`, () =>
+      notifyAdmin({
+        type: "order_placed",
+        title: `New Order #${orderId.slice(0, 8).toUpperCase()} Received`,
+        message: `${customerName} placed a new ${paymentMethod.toUpperCase()} order worth ₹${finalTotal.toFixed(2)} (${verifiedItems.length} items).`,
+        link: "/admin/orders",
+        details: {
+          orderId,
+          customerName,
+          customerEmail,
+          phone,
+          total: finalTotal,
+          paymentMethod,
+        },
+      })
+    );
+
+    enqueueBackgroundTask(`whatsapp-sms:${orderId}`, () =>
+      sendCustomerOrderWhatsAppSMS({
         phone,
-        total: finalTotal,
-        paymentMethod,
-      },
-    }).catch((err) => console.error("Admin order notification error:", err));
+        customerName,
+        orderId,
+        totalAmount: finalTotal.toFixed(2),
+        itemsCount: verifiedItems.length,
+        paymentMethod: paymentMethod === "cod" ? "Cash on Delivery" : "Online Prepaid",
+        status: "confirmed",
+        address,
+        city: city || "",
+      })
+    );
 
-    // 3. Automated WhatsApp & SMS Confirmation Message to Customer
-    void sendCustomerOrderWhatsAppSMS({
-      phone,
-      customerName,
-      orderId,
-      totalAmount: finalTotal.toFixed(2),
-      itemsCount: verifiedItems.length,
-    }).catch((err) => console.error("WhatsApp/SMS customer dispatch error:", err));
+    enqueueBackgroundTask(`shiprocket-push:${orderId}`, async () => {
+      const creds = await getShiprocketCredentials();
+      if (creds && creds.autoPush !== false) {
+        const pincodeMatch = address.match(/\b\d{6}\b/);
+        const shiprocketResult = await createShiprocketOrder({
+          order_id: `BHATIA-${orderId.slice(0, 8).toUpperCase()}`,
+          order_date: new Date().toISOString().replace("T", " ").substring(0, 19),
+          billing_customer_name: customerName,
+          billing_address: address,
+          billing_city: city || "City",
+          billing_pincode: pincodeMatch ? pincodeMatch[0] : "110001",
+          billing_email: customerEmail,
+          billing_phone: phone,
+          payment_method: paymentMethod === "cod" ? "COD" : "Prepaid",
+          sub_total: finalTotal,
+          order_items: verifiedItems.map(({ product, quantity }) => ({
+            name: product.name,
+            sku: product.id.slice(0, 10),
+            units: quantity,
+            selling_price: Number(product.price),
+          })),
+        });
 
-    // Attempt automatic Shiprocket order creation if enabled
-    void (async () => {
-      try {
-        const creds = await getShiprocketCredentials();
-        if (creds && creds.autoPush !== false) {
-          const pincodeMatch = address.match(/\b\d{6}\b/);
-          const shiprocketResult = await createShiprocketOrder({
-            order_id: `BHATIA-${orderId.slice(0, 8).toUpperCase()}`,
-            order_date: new Date().toISOString().replace("T", " ").substring(0, 19),
-            billing_customer_name: customerName,
-            billing_address: address,
-            billing_city: city || "City",
-            billing_pincode: pincodeMatch ? pincodeMatch[0] : "110001",
-            billing_email: customerEmail,
-            billing_phone: phone,
-            payment_method: paymentMethod === "cod" ? "COD" : "Prepaid",
-            sub_total: finalTotal,
-            order_items: verifiedItems.map(({ product, quantity }) => ({
-              name: product.name,
-              sku: product.id.slice(0, 10),
-              units: quantity,
-              selling_price: Number(product.price),
-            })),
-          });
-
-          if (shiprocketResult.success) {
-            await db
-              .update(orders)
-              .set({
-                shiprocketOrderId: shiprocketResult.shiprocketOrderId,
-                shiprocketShipmentId: shiprocketResult.shipmentId,
-                shiprocketAwbCode: shiprocketResult.awbCode || null,
-                courierName: shiprocketResult.courierName || "Shiprocket Courier",
-                status: "shipped",
-              })
-              .where(eq(orders.id, orderId));
-          }
+        if (shiprocketResult.success) {
+          await db
+            .update(orders)
+            .set({
+              shiprocketOrderId: shiprocketResult.shiprocketOrderId,
+              shiprocketShipmentId: shiprocketResult.shipmentId,
+              shiprocketAwbCode: shiprocketResult.awbCode || null,
+              courierName: shiprocketResult.courierName || "Shiprocket Courier",
+              status: "shipped",
+            })
+            .where(eq(orders.id, orderId));
         }
-      } catch (err) {
-        console.error("Auto Shiprocket push background error:", err);
       }
-    })();
+    });
 
+    recordRequestMetric("/api/orders", 12, 201);
     return NextResponse.json(created[0], { status: 201 });
   } catch (error) {
     console.error("Create order error:", error);

@@ -5,6 +5,7 @@ import { getSessionUser } from "@/lib/auth";
 import { eq, and } from "drizzle-orm";
 import { v4 as uuidv4 } from "uuid";
 import { notifyAdmin } from "@/lib/notifications";
+import { isRateLimited } from "@/lib/rate-limit";
 
 export async function GET(
   _req: Request,
@@ -16,6 +17,20 @@ export async function GET(
   }
 
   const { id: orderId } = await params;
+  const orderRows = await db
+    .select({ userId: orders.userId })
+    .from(orders)
+    .where(eq(orders.id, orderId))
+    .limit(1);
+
+  if (!orderRows[0]) {
+    return NextResponse.json({ error: "Order not found" }, { status: 404 });
+  }
+
+  if (user.role !== "admin" && orderRows[0].userId !== user.id) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
   const existingReturns = await db
     .select()
     .from(returns)
@@ -31,6 +46,9 @@ export async function POST(
   const user = await getSessionUser();
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  if (await isRateLimited(req, "order-return", 10, 15 * 60_000)) {
+    return NextResponse.json({ error: "Too many return requests. Please try again later." }, { status: 429 });
   }
 
   const { id: orderId } = await params;

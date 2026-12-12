@@ -2,6 +2,9 @@ import { NextResponse } from "next/server";
 import { db } from "@/db";
 import { products } from "@/db/schema";
 import { getSessionUser } from "@/lib/auth";
+import { detectInjectionPatterns } from "@/lib/security";
+import { cachedFetch, invalidateCache } from "@/lib/server-cache";
+import { recordRequestMetric } from "@/lib/monitoring";
 import { v4 as uuidv4 } from "uuid";
 import { eq } from "drizzle-orm";
 
@@ -18,7 +21,13 @@ function isValidProductImageUrl(value: unknown): value is string {
 }
 
 export async function GET(req: Request) {
+  const startedAt = Date.now();
   const { searchParams } = new URL(req.url);
+  for (const [, value] of searchParams.entries()) {
+    if (detectInjectionPatterns(value)) {
+      return NextResponse.json({ error: "SQL injection is strictly prohibited." }, { status: 403 });
+    }
+  }
   const category = searchParams.get("category");
   const search = searchParams.get("search")?.trim().toLowerCase().slice(0, 100);
   const finish = searchParams.get("finish");
@@ -29,12 +38,12 @@ export async function GET(req: Request) {
   const sensorType = searchParams.get("sensorType");
   const minPrice = searchParams.get("minPrice");
   const maxPrice = searchParams.get("maxPrice");
+  const rawLimit = Number(searchParams.get("limit"));
+  const limit = Number.isInteger(rawLimit) && rawLimit > 0 && rawLimit <= 200 ? rawLimit : null;
 
-  const query = db
-    .select()
-    .from(products)
-    .orderBy(products.sortOrder, products.createdAt);
-  const all = await query;
+  const all = await cachedFetch("products:all", 60_000, () =>
+    db.select().from(products).orderBy(products.sortOrder, products.createdAt)
+  );
 
   const filtered = all.filter((p) => {
     const inCategory = !category || category === "All" || p.category === category;
@@ -65,7 +74,11 @@ export async function GET(req: Request) {
     );
   });
 
-  return NextResponse.json(filtered);
+  const output = limit ? filtered.slice(0, limit) : filtered;
+  recordRequestMetric("/api/products", Date.now() - startedAt, 200);
+  const response = NextResponse.json(output);
+  response.headers.set("Cache-Control", "public, s-maxage=60, stale-while-revalidate=300");
+  return response;
 }
 
 export async function POST(req: Request) {
@@ -99,6 +112,9 @@ export async function POST(req: Request) {
     });
 
     const created = await db.select().from(products).where(eq(products.id, id)).limit(1);
+    invalidateCache("products:");
+    invalidateCache("categories:");
+    invalidateCache("assistant:");
     return NextResponse.json(created[0], { status: 201 });
   } catch (error) {
     console.error("Create product error:", error);

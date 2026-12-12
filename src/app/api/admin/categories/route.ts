@@ -4,6 +4,7 @@ import { v4 as uuidv4 } from "uuid";
 import { db } from "@/db";
 import { categories, products } from "@/db/schema";
 import { getSessionUser } from "@/lib/auth";
+import { invalidateCache } from "@/lib/server-cache";
 
 async function requireAdmin() {
   return (await getSessionUser())?.role === "admin";
@@ -31,6 +32,8 @@ export async function POST(request: Request) {
   const id = uuidv4();
   try {
     await db.insert(categories).values({ id, name, slug, image: body.image || null, description: String(body.description || ""), isVisible: body.isVisible === false ? 0 : 1, displayOnHomepage: body.displayOnHomepage === false ? 0 : 1, displayInShop: body.displayInShop === false ? 0 : 1, sortOrder: Number.isInteger(Number(body.sortOrder)) ? Number(body.sortOrder) : 0 });
+    invalidateCache("categories:");
+    invalidateCache("assistant:");
     return NextResponse.json({ id }, { status: 201 });
   } catch { return NextResponse.json({ error: "A category with this name or slug already exists" }, { status: 409 }); }
 }
@@ -48,7 +51,7 @@ export async function PATCH(request: Request) {
   if (typeof body.displayOnHomepage === "boolean") changes.displayOnHomepage = body.displayOnHomepage ? 1 : 0;
   if (typeof body.displayInShop === "boolean") changes.displayInShop = body.displayInShop ? 1 : 0;
   if (body.sortOrder !== undefined && Number.isInteger(Number(body.sortOrder))) changes.sortOrder = Number(body.sortOrder);
-  try { await db.update(categories).set(changes).where(eq(categories.id, body.id)); return NextResponse.json({ success: true }); } catch { return NextResponse.json({ error: "A category with this name or slug already exists" }, { status: 409 }); }
+  try { await db.update(categories).set(changes).where(eq(categories.id, body.id)); invalidateCache("categories:"); invalidateCache("assistant:"); return NextResponse.json({ success: true }); } catch { return NextResponse.json({ error: "A category with this name or slug already exists" }, { status: 409 }); }
 }
 
 export async function DELETE(request: Request) {
@@ -56,5 +59,7 @@ export async function DELETE(request: Request) {
   const { id } = await request.json();
   if (typeof id !== "string") return NextResponse.json({ error: "ID is required" }, { status: 400 });
   await db.delete(categories).where(eq(categories.id, id));
+  invalidateCache("categories:");
+  invalidateCache("assistant:");
   return NextResponse.json({ success: true });
 }

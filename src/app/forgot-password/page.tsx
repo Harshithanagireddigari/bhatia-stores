@@ -47,19 +47,19 @@ export default function ForgotPasswordPage() {
   // Step 2: Request OTP
   async function handleSendOtp(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!email.trim()) return toast.error("Please enter your registered email");
+    if (!email.trim()) return toast.error("Please enter your registered Gmail/email or mobile number");
 
     setLoading(true);
     try {
       const res = await fetch("/api/auth/forgot-password", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.trim() }),
+        body: JSON.stringify({ identifier: email.trim() }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to send OTP");
 
-      toast.success("OTP code sent to your email!");
+      toast.success(data.message || "OTP sent to your Gmail/Email and Phone SMS!");
       setStep(3);
       setResendTimer(45);
       setCanResend(false);
@@ -119,7 +119,7 @@ export default function ForgotPasswordPage() {
       const res = await fetch("/api/auth/verify-otp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.trim(), otp: fullCode }),
+        body: JSON.stringify({ identifier: email.trim(), otp: fullCode }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Invalid OTP code");
@@ -141,7 +141,7 @@ export default function ForgotPasswordPage() {
       const res = await fetch("/api/auth/forgot-password", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.trim() }),
+        body: JSON.stringify({ identifier: email.trim() }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to resend OTP");
@@ -177,20 +177,20 @@ export default function ForgotPasswordPage() {
           <div>
             <h1 className="font-serif text-2xl font-bold text-stone-900 dark:text-white">Forgot Password?</h1>
             <p className="mt-2 text-xs leading-5 text-stone-500 dark:text-stone-400">
-              Enter your registered email address. We&apos;ll send you a one-time code to login.
+              Enter your registered Gmail / email or phone number. We&apos;ll send your one-time OTP directly to your inbox and via SMS.
             </p>
 
             <form onSubmit={handleSendOtp} className="mt-6 space-y-4 text-left">
               <div>
-                <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300">Email Address</label>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300">Gmail / Email or Mobile Number</label>
                 <div className="relative mt-1">
                   <Mail size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400" />
                   <input
-                    type="email"
+                    type="text"
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="harshitha@example.com"
+                    placeholder="you@gmail.com or +91 9876543210"
                     className="w-full rounded-2xl border border-stone-300 bg-white py-3.5 pl-10 pr-4 text-sm text-stone-900 outline-none focus:border-[#b49663] focus:ring-4 focus:ring-[#b49663]/10 dark:border-stone-700 dark:bg-stone-800 dark:text-white"
                   />
                 </div>

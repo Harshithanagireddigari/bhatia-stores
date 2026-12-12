@@ -125,9 +125,86 @@ export function sanitizeObject<T extends Record<string, unknown>>(
 }
 
 /**
- * Detects potential injection patterns in input
+ * Detects potential SQL injection patterns in input
+ */
+export function detectSqlInjection(input: string): boolean {
+  if (!input || typeof input !== 'string') return false;
+
+  const sqlPatterns = [
+    /(\b|\s|['"])(OR|AND)\s+(['"]?\d+['"]?\s*=\s*['"]?\d+|['"][^'"]+['"]\s*=\s*['"][^'"]+['"])/i, // ' OR 1=1, ' OR 'a'='a'
+    /['"]\s*(OR|AND)\s+\d+\s*[=<>]/i,                                                               // ' OR 1=1
+    /\bUNION\s+(ALL\s+)?SELECT\b/i,                                                                 // UNION SELECT / UNION ALL SELECT
+    /\bSELECT\b[\s\S]{1,120}\bFROM\b/i,                                                             // SELECT ... FROM
+    /\b(INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|REPLACE\s+INTO)\b/i,                         // DML injection
+    /\b(DROP|ALTER|TRUNCATE|CREATE)\s+(TABLE|DATABASE|SCHEMA|INDEX|VIEW|FUNCTION)\b/i,              // DDL injection
+    /;\s*(SELECT|INSERT|UPDATE|DELETE|DROP|ALTER|TRUNCATE|CREATE|EXEC|EXECUTE)\b/i,                 // Stacked queries
+    /(['";])\s*(--|#|\/\*)/,                                                                        // Quote/semicolon followed by SQL comment
+    /\/\*[\s\S]*?\*\//,                                                                             // Inline SQL block comments /* ... */
+    /\b(pg_sleep|sleep|benchmark|waitfor\s+delay|dbms_pipe\.receive_message)\s*\(/i,                // Time-based blind SQLi
+    /\b(information_schema|pg_catalog|pg_tables|pg_user|sqlite_master|sysobjects|syscolumns)\b/i,   // Schema enumeration
+    /\b(xp_cmdshell|into\s+outfile|into\s+dumpfile|load_file)\b/i,                                  // OS / file exfiltration
+  ];
+
+  return sqlPatterns.some((pattern) => pattern.test(input));
+}
+
+/**
+ * Detects potential XSS payloads in input
+ */
+export function detectXssInjection(input: string): boolean {
+  if (!input || typeof input !== 'string') return false;
+
+  const xssPatterns = [
+    /<\s*\/?\s*script\b/i,
+    /javascript\s*:/i,
+    /vbscript\s*:/i,
+    /data\s*:\s*text\/html/i,
+    /<\s*(iframe|object|embed|applet|meta|base|svg)\b[^>]*>/i,
+    /\bon(error|load|click|mouseover|focus|blur|submit|input|change|keyup|keydown)\s*=/i,
+  ];
+
+  return xssPatterns.some((pattern) => pattern.test(input));
+}
+
+/**
+ * Detects directory/path traversal or sensitive file probing
+ */
+export function detectPathTraversal(input: string): boolean {
+  if (!input || typeof input !== 'string') return false;
+
+  const traversalPatterns = [
+    /\.\.[/\\]/,
+    /[/\\]\.\./,
+    /%2e%2e/i,
+    /\x00|%00/,
+    /\/etc\/passwd/i,
+    /\/proc\/self\//i,
+    /\/win\.ini/i,
+    /boot\.ini/i,
+  ];
+
+  return traversalPatterns.some((pattern) => pattern.test(input));
+}
+
+/**
+ * Validates that redirect targets stay on the same origin (blocks open-redirect phishing)
+ */
+export function isSafeRedirectTarget(target: string): boolean {
+  if (!target || typeof target !== 'string') return false;
+  const trimmed = target.trim();
+  if (!trimmed.startsWith('/')) return false;
+  if (trimmed.startsWith('//') || trimmed.startsWith('/\\')) return false;
+  return !detectXssInjection(trimmed);
+}
+
+/**
+ * Detects potential injection patterns (XSS, Code, SQLi, Path Traversal) in input
  */
 export function detectInjectionPatterns(input: string): boolean {
+  if (detectSqlInjection(input) || detectXssInjection(input) || detectPathTraversal(input)) {
+    return true;
+  }
+
   const patterns = [
     /<script/i,
     /javascript:/i,

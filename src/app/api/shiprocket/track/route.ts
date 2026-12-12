@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 import { trackShiprocketByAwb } from "@/lib/shiprocket";
+import { isRateLimited } from "@/lib/rate-limit";
 
 export async function GET(req: Request) {
+  if (await isRateLimited(req, "shiprocket-track", 30, 15 * 60_000)) {
+    return NextResponse.json({ error: "Too many tracking requests. Please try again later." }, { status: 429 });
+  }
   const { searchParams } = new URL(req.url);
   const awb = searchParams.get("awb");
 

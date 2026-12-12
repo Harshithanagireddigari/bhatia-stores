@@ -137,7 +137,7 @@ export default function DeliveryAgentsPortal() {
       );
 
       if (data.whatsappLink && nextStatus !== "delivered") {
-        window.open(data.whatsappLink, "_blank");
+        window.open(data.whatsappLink, "_blank", "noopener,noreferrer");
       }
 
       // Refresh list locally
@@ -197,11 +197,7 @@ export default function DeliveryAgentsPortal() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to send OTP");
 
-      toast.success(`OTP ${data.otp} sent to customer ${item.customerName}!`);
-
-      if (data.whatsappLink) {
-        window.open(data.whatsappLink, "_blank", "noopener,noreferrer");
-      }
+      toast.success(data.message || `OTP ${data.otp} sent to ${item.customerName}'s Gmail/Email and Phone!`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to send OTP");
     } finally {

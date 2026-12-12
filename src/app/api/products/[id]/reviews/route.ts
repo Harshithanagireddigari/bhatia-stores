@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/db";
 import { reviews } from "@/db/schema";
 import { getSessionUser } from "@/lib/auth";
+import { isRateLimited } from "@/lib/rate-limit";
+import { sanitizeString } from "@/lib/security";
 import { eq, desc } from "drizzle-orm";
 import { v4 as uuidv4 } from "uuid";
 
@@ -49,6 +51,12 @@ export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  if (await isRateLimited(req, "product-review", 5, 15 * 60_000)) {
+    return NextResponse.json(
+      { error: "Too many review submissions. Please try again later." },
+      { status: 429 }
+    );
+  }
   const user = await getSessionUser();
   const { id: productId } = await params;
 
@@ -70,7 +78,12 @@ export async function POST(
       );
     }
 
-    const reviewerName = user?.name || name?.trim() || "Verified Buyer";
+    const reviewerName = sanitizeString(user?.name || name || "Verified Buyer", 80) || "Verified Buyer";
+    const cleanTitle = sanitizeString(title, 120);
+    const cleanComment = sanitizeString(comment, 1000);
+    if (!cleanTitle || !cleanComment) {
+      return NextResponse.json({ error: "Valid title and feedback are required." }, { status: 400 });
+    }
     const newId = uuidv4();
 
     await db.insert(reviews).values({
@@ -79,8 +92,8 @@ export async function POST(
       userId: user?.id || null,
       userName: reviewerName,
       rating: ratingNum,
-      title: String(title).trim().slice(0, 120),
-      comment: String(comment).trim().slice(0, 1000),
+      title: cleanTitle,
+      comment: cleanComment,
       verifiedPurchase: user ? 1 : 0,
     });
 

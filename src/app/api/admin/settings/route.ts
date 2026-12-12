@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { storeSettings } from "@/db/schema";
 import { getSessionUser } from "@/lib/auth";
+import { invalidateCache } from "@/lib/server-cache";
 
 async function requireAdmin() {
   const user = await getSessionUser();
@@ -27,5 +28,6 @@ export async function PUT(request: Request) {
   } else {
     await db.insert(storeSettings).values({ key, value, updatedAt: new Date() });
   }
+  invalidateCache("settings:");
   return NextResponse.json({ key, value });
 }

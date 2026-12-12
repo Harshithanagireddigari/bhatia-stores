@@ -36,27 +36,29 @@ footer a {
 footer a:hover { color: #e7d093; }
 
 /* Base theme background & text contrast rules */
-html:not(.dark) body {
-  background-color: #faf9f6;
-  color: #1a1714;
-}
+@layer base {
+  html:not(.dark) body {
+    background-color: #faf9f6;
+    color: #1a1714;
+  }
 
-html:not(.dark) h1,
-html:not(.dark) h2,
-html:not(.dark) h3,
-html:not(.dark) h4,
-html:not(.dark) h5,
-html:not(.dark) h6 {
-  color: #0c0a09;
-}
+  html:not(.dark) h1,
+  html:not(.dark) h2,
+  html:not(.dark) h3,
+  html:not(.dark) h4,
+  html:not(.dark) h5,
+  html:not(.dark) h6 {
+    color: #0c0a09;
+  }
 
-html.dark {
-  color-scheme: dark;
-  background-color: #12100e !important;
-}
+  html.dark {
+    color-scheme: dark;
+    background-color: #12100e !important;
+  }
 
-html.dark body {
-  background-color: #12100e !important;
+  html.dark body {
+    background-color: #12100e !important;
+  }
 }
 
 /* Custom scrollbar */

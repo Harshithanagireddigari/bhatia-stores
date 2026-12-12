@@ -15,11 +15,13 @@ import {
   Search,
   Bell,
   User,
-  RotateCcw
+  RotateCcw,
+  Eye
 } from "lucide-react";
 
 const navigation = [
   { name: "Dashboard", href: "/admin", icon: LayoutDashboard },
+  { name: "Live Visitors", href: "/admin/visitors", icon: Eye },
   { name: "Products", href: "/admin/products", icon: Package },
   { name: "Orders", href: "/admin/orders", icon: ShoppingCart },
   { name: "Returns & Exchanges", href: "/admin/returns", icon: RotateCcw },

@@ -6,6 +6,11 @@ import { eq, desc } from "drizzle-orm";
 import { v4 as uuidv4 } from "uuid";
 
 export async function GET() {
+  const user = await getSessionUser();
+  if (!user || user.role !== "admin") {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
   try {
     const team = await db.select().from(adminTeam).orderBy(desc(adminTeam.createdAt));
     return NextResponse.json(Array.isArray(team) ? team : []);

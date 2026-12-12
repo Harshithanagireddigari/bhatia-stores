@@ -81,6 +81,10 @@ export async function PATCH(
       orderId: targetOrder.id,
       totalAmount: targetOrder.total,
       itemsCount: 1,
+      status: targetOrder.status,
+      paymentMethod: targetOrder.razorpayPaymentId === "cash_on_delivery" ? "Cash on Delivery" : "Online Prepaid",
+      address: targetOrder.address,
+      city: targetOrder.city,
     }).catch((err) => console.error("WhatsApp status update dispatch error:", err));
   }
 

@@ -80,6 +80,21 @@ export async function getUserByEmail(email: string) {
   return result[0] || null;
 }
 
+export async function getUserByPhone(phone: string) {
+  const digits = phone.replace(/[^0-9]/g, "");
+  const last10 = digits.slice(-10);
+  if (last10.length !== 10) return null;
+
+  const all = await db.select().from(users);
+  return (
+    all.find((u) => {
+      if (!u.phone) return false;
+      const uDigits = u.phone.replace(/[^0-9]/g, "");
+      return uDigits.slice(-10) === last10;
+    }) || null
+  );
+}
+
 export async function getSessionUser(): Promise<{
   id: string;
   name: string;

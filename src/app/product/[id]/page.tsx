@@ -10,7 +10,7 @@ import ProductImageZoom from "@/components/ProductImageZoom";
 import ProductReviewsSection from "@/components/ProductReviewsSection";
 import ProductCard from "@/components/ProductCard";
 import { getProductMeasurements } from "@/lib/product-spec";
-import { Ruler, PackageCheck } from "lucide-react";
+import { Heart, MessageCircle, PackageCheck, Ruler, ShieldCheck, ShoppingBag, Truck, Zap } from "lucide-react";
 
 interface Product {
   id: string;
@@ -78,32 +78,38 @@ export default function ProductPage({
   }
 
   useEffect(() => {
+    let active = true;
     async function fetchProductData() {
       try {
-        const [res, allRes] = await Promise.all([
-          fetch(`/api/products/${id}`),
-          fetch(`/api/products`),
-        ]);
-
+        const res = await fetch(`/api/products/${id}`);
         if (res.ok) {
           const data = await res.json();
+          if (!active) return;
           setProduct(data);
+          setLoading(false);
 
-          if (allRes.ok) {
-            const allData: Product[] = await allRes.json();
-            const filtered = allData.filter((p) => p.id !== id);
-            // Sort to prioritize same category
-            filtered.sort((a, b) => (a.category === data.category ? -1 : 1));
-            setRelatedProducts(filtered.slice(0, 4));
-          }
+          // Load related products in the background without blocking main product render
+          fetch(`/api/products?limit=24`)
+            .then((allRes) => (allRes.ok ? allRes.json() : []))
+            .then((allData: Product[]) => {
+              if (!active || !Array.isArray(allData)) return;
+              const filtered = allData.filter((p) => p.id !== id);
+              filtered.sort((a, b) => (a.category === data.category ? -1 : 1));
+              setRelatedProducts(filtered.slice(0, 4));
+            })
+            .catch(() => {});
+          return;
         }
       } catch {
         // ignore
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     }
-    fetchProductData();
+    void fetchProductData();
+    return () => {
+      active = false;
+    };
   }, [id]);
 
   if (loading) {
@@ -171,8 +177,14 @@ export default function ProductPage({
           <h1 className="mt-2 text-2xl font-bold text-stone-900 dark:text-white sm:text-3xl">
             {product.name}
           </h1>
-          <p className="mt-3 text-2xl font-bold text-stone-900 dark:text-white sm:mt-4 sm:text-3xl">
-            ₹{parseFloat(product.price).toFixed(2)}
+          <div className="mt-3 flex flex-wrap items-end gap-x-3 gap-y-1 sm:mt-4">
+            <p className="text-3xl font-bold tracking-tight text-stone-900 dark:text-white sm:text-4xl">
+              ₹{parseFloat(product.price).toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+            </p>
+            <span className="pb-1 text-xs text-stone-500 dark:text-stone-400">Product price</span>
+          </div>
+          <p className="mt-1 text-xs text-stone-500 dark:text-stone-400">
+            Delivery and applicable taxes are shown clearly before payment.
           </p>
 
           {/* Product Measurements & Specifications Box */}
@@ -216,73 +228,97 @@ export default function ProductPage({
             </span>
           </div>
 
+          <div className="mt-6 grid grid-cols-2 gap-2.5 border-y border-stone-200 py-5 dark:border-stone-800 sm:grid-cols-4">
+            <ProductBenefit icon={<PackageCheck size={17} />} title="Genuine product" detail="Quality checked" />
+            <ProductBenefit icon={<Truck size={17} />} title="Delivery support" detail="Updates at every step" />
+            <ProductBenefit icon={<ShieldCheck size={17} />} title="Secure payment" detail="Protected checkout" />
+            <ProductBenefit icon={<MessageCircle size={17} />} title="Expert help" detail="WhatsApp support" />
+          </div>
+
           {product.stock > 0 && (
-            <div className="mt-6 grid grid-cols-2 gap-2 sm:mt-8 sm:flex sm:flex-wrap sm:items-center sm:gap-4">
-              <div className="col-span-2 flex w-fit items-center justify-self-center rounded-full border border-stone-300 dark:border-stone-700 sm:col-auto sm:justify-self-auto">
+            <div className="mt-6 rounded-2xl border border-stone-200 bg-white p-4 shadow-[0_14px_35px_rgba(67,49,27,0.08)] dark:border-stone-800 dark:bg-stone-900 sm:mt-8 sm:p-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-[0.16em] text-stone-500 dark:text-stone-400">Choose quantity</p>
+                  <p className="mt-1 text-xs text-stone-600 dark:text-stone-300">{product.stock} ready to order</p>
+                </div>
+                <div className="flex items-center rounded-xl border border-stone-300 bg-stone-50 p-1 dark:border-stone-700 dark:bg-stone-950">
+                  <button
+                    type="button"
+                    onClick={() => setQuantity(Math.max(1, quantity - 1))}
+                    aria-label="Decrease quantity"
+                    className="flex h-9 w-9 items-center justify-center rounded-lg text-lg font-bold text-stone-700 transition hover:bg-white hover:text-[#b49663] dark:text-stone-200 dark:hover:bg-stone-800"
+                  >
+                    −
+                  </button>
+                  <span className="min-w-10 text-center text-sm font-bold text-stone-900 dark:text-white">{quantity}</span>
+                  <button
+                    type="button"
+                    onClick={() => setQuantity(Math.min(product.stock, quantity + 1))}
+                    aria-label="Increase quantity"
+                    className="flex h-9 w-9 items-center justify-center rounded-lg text-lg font-bold text-stone-700 transition hover:bg-white hover:text-[#b49663] dark:text-stone-200 dark:hover:bg-stone-800"
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
+
+              <div className="mt-4 grid grid-cols-2 gap-3">
                 <button
-                  onClick={() => setQuantity(Math.max(1, quantity - 1))}
-                  className="px-3.5 py-2 text-lg font-semibold text-stone-700 dark:text-stone-200"
+                  onClick={() => {
+                    addProductToCart();
+                    router.push("/checkout");
+                  }}
+                  className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#b49663] px-4 py-3 text-sm font-bold text-white shadow-md shadow-[#b49663]/20 transition hover:-translate-y-0.5 hover:bg-[#967b4b]"
                 >
-                  −
+                  <Zap size={17} fill="currentColor" />
+                  Buy Now
                 </button>
-                <span className="min-w-[2rem] text-center font-bold text-stone-900 dark:text-white">
-                  {quantity}
-                </span>
                 <button
-                  onClick={() =>
-                    setQuantity(Math.min(product.stock, quantity + 1))
-                  }
-                  className="px-3.5 py-2 text-lg font-semibold text-stone-700 dark:text-stone-200"
+                  onClick={() => {
+                    addProductToCart();
+                    toast.success(`${quantity} ${quantity === 1 ? "item" : "items"} added to cart`);
+                  }}
+                  className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-[#b49663] bg-[#fffdf9] px-4 py-3 text-sm font-bold text-[#8a7044] transition hover:-translate-y-0.5 hover:bg-[#f7f0e3] dark:bg-stone-950 dark:text-[#d5b575] dark:hover:bg-stone-800"
                 >
-                  +
+                  <ShoppingBag size={17} />
+                  Add to Cart
                 </button>
               </div>
 
-              <button
-                onClick={() => {
-                  addProductToCart();
-                  toast.success(`Added ${quantity} to cart!`);
-                }}
-                className="col-span-2 rounded-lg bg-[#b49663] px-5 py-3 font-bold text-white shadow-md transition hover:bg-[#967b4b] sm:col-auto sm:rounded-full sm:px-8 sm:py-3.5"
-              >
-                Add to Cart
-              </button>
-
-              <button
-                onClick={() =>
-                  toggleItem({
-                    productId: product.id,
-                    name: product.name,
-                    price: parseFloat(product.price),
-                    image: product.image,
-                    quantity: 1,
-                  })
-                }
-                className="rounded-lg border border-rose-400 px-3 py-3 text-sm font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 sm:rounded-full sm:px-5 sm:py-3.5 sm:text-base"
-              >
-                {hasItem(product.id) ? "♥ Saved" : "♡ Add to Wishlist"}
-              </button>
-
-              <button
-                onClick={() => {
-                  addProductToCart();
-                  router.push("/checkout");
-                }}
-                className="rounded-lg border border-[#b49663] px-3 py-3 text-sm font-bold text-[#b49663] transition hover:bg-amber-50 dark:hover:bg-amber-950/30 sm:rounded-full sm:px-8 sm:py-3.5 sm:text-base"
-              >
-                Buy Now
-              </button>
-
-              <button
-                onClick={chatOnWhatsApp}
-                className="col-span-2 inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 px-5 py-3 font-semibold text-white transition hover:bg-emerald-700 sm:col-auto sm:rounded-full sm:px-6 sm:py-3.5"
-                aria-label="Chat about this product on WhatsApp"
-              >
-                <svg className="h-5 w-5" viewBox="0 0 32 32" fill="currentColor" aria-hidden="true">
-                  <path d="M16 3a13 13 0 0 0-11.17 19.64L3 29l6.55-1.72A13 13 0 1 0 16 3Zm0 23.64a10.6 10.6 0 0 1-5.4-1.48l-.39-.23-3.89 1.02 1.04-3.79-.25-.4A10.64 10.64 0 1 1 16 26.64Zm5.83-7.97c-.32-.16-1.9-.94-2.2-1.04-.29-.11-.5-.16-.71.16-.21.31-.81 1.04-.99 1.25-.18.21-.36.24-.68.08a8.72 8.72 0 0 1-2.57-1.59 9.65 9.65 0 0 1-1.78-2.22c-.19-.32 0-.49.14-.64.15-.15.32-.37.48-.56.16-.18.21-.31.31-.52.1-.21.05-.39-.03-.55-.08-.16-.71-1.72-.97-2.35-.26-.62-.52-.54-.71-.55h-.61c-.21 0-.55.08-.84.39-.29.31-1.1 1.07-1.1 2.61s1.13 3.04 1.29 3.25c.16.21 2.22 3.39 5.37 4.75.75.32 1.33.51 1.79.65.75.24 1.43.21 1.97.13.6-.09 1.9-.78 2.17-1.54.27-.76.27-1.41.19-1.54-.08-.13-.29-.21-.61-.37Z" />
-                </svg>
-                WhatsApp Chat
-              </button>
+              <div className="mt-3 grid grid-cols-[auto_1fr] gap-3">
+                <button
+                  type="button"
+                  onClick={() =>
+                    toggleItem({
+                      productId: product.id,
+                      name: product.name,
+                      price: parseFloat(product.price),
+                      image: product.image,
+                      quantity: 1,
+                    })
+                  }
+                  aria-label={hasItem(product.id) ? "Remove from wishlist" : "Add to wishlist"}
+                  className={`inline-flex h-12 w-12 items-center justify-center rounded-xl border transition ${
+                    hasItem(product.id)
+                      ? "border-rose-200 bg-rose-50 text-rose-600 dark:border-rose-900/60 dark:bg-rose-950/30 dark:text-rose-300"
+                      : "border-stone-200 text-stone-600 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 dark:border-stone-700 dark:text-stone-300 dark:hover:bg-rose-950/30"
+                  }`}
+                >
+                  <Heart size={19} fill={hasItem(product.id) ? "currentColor" : "none"} />
+                </button>
+                <button
+                  type="button"
+                  onClick={chatOnWhatsApp}
+                  className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:-translate-y-0.5 hover:bg-emerald-700"
+                >
+                  <MessageCircle size={18} />
+                  Ask an expert on WhatsApp
+                </button>
+              </div>
+              <p className="mt-4 text-center text-[11px] leading-relaxed text-stone-500 dark:text-stone-400">
+                Need product, finish, or installation guidance? Our team will help you choose with confidence.
+              </p>
             </div>
           )}
         </div>
@@ -318,6 +354,18 @@ export default function ProductPage({
 
       {/* Reviews Section */}
       <ProductReviewsSection productId={product.id} />
+    </div>
+  );
+}
+
+function ProductBenefit({ icon, title, detail }: { icon: React.ReactNode; title: string; detail: string }) {
+  return (
+    <div className="min-w-0">
+      <div className="mb-2 flex h-8 w-8 items-center justify-center rounded-lg bg-[#f4ecdf] text-[#9a7c49] dark:bg-[#3a3022] dark:text-[#d5b575]">
+        {icon}
+      </div>
+      <p className="truncate text-[11px] font-bold text-stone-800 dark:text-stone-100">{title}</p>
+      <p className="mt-0.5 truncate text-[10px] text-stone-500 dark:text-stone-400">{detail}</p>
     </div>
   );
 }

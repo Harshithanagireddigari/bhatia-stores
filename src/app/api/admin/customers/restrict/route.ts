@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { storeSettings, sessions } from "@/db/schema";
 import { getSessionUser } from "@/lib/auth";
+import { invalidateCache } from "@/lib/server-cache";
 
 export async function GET() {
   const user = await getSessionUser();
@@ -70,6 +71,8 @@ export async function POST(req: Request) {
       updatedAt: new Date(),
     });
   }
+
+  invalidateCache("settings:restricted_users");
 
   return NextResponse.json({
     success: true,

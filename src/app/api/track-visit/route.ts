@@ -1,20 +1,13 @@
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
-import { storeSettings } from "@/db/schema";
+import { products, storeSettings } from "@/db/schema";
 import { getSessionUser } from "@/lib/auth";
+import { isRateLimited } from "@/lib/rate-limit";
+import { cachedFetch } from "@/lib/server-cache";
+import { recordVisitorEntry, type VisitorLogEntry } from "@/lib/visitor-buffer";
 
-export interface VisitorLogEntry {
-  id: string;
-  ip: string;
-  path: string;
-  referrer: string;
-  device: string;
-  userName: string;
-  userEmail: string | null;
-  userId: string | null;
-  timestamp: string;
-}
+export type { VisitorLogEntry };
 
 function parseDevice(ua: string): string {
   if (!ua) return "Web Browser";
@@ -48,29 +41,95 @@ function getClientIp(req: Request): string {
   return "127.0.0.1";
 }
 
+function derivePageTitle(rawPath: string, productName?: string | null): string {
+  const [pathname, queryStr = ""] = rawPath.split("?");
+  const params = new URLSearchParams(queryStr);
+
+  if (pathname === "/" || pathname === "") return "Homepage";
+  if (pathname === "/shop") {
+    const cat = params.get("category");
+    const search = params.get("search");
+    if (cat && search) return `Shop: ${cat} ("${search}")`;
+    if (cat) return `Shop: ${cat}`;
+    if (search) return `Shop Search: "${search}"`;
+    return "Shop Catalog";
+  }
+  if (pathname.startsWith("/product/")) {
+    return productName ? `Product: ${productName}` : "Product Details";
+  }
+  if (pathname === "/cart") return "Shopping Cart";
+  if (pathname === "/checkout") return "Checkout";
+  if (pathname === "/wishlist") return "Wishlist";
+  if (pathname === "/orders" || pathname.startsWith("/orders/")) return "Order Tracking";
+  if (pathname === "/boq") return "BOQ Quotation";
+  if (pathname === "/suite-builder") return "Suite Builder";
+  if (pathname === "/complete-bathroom") return "Complete Bathroom";
+  if (pathname === "/account") return "Customer Account";
+  if (pathname === "/contact") return "Contact & Support";
+  if (pathname === "/login") return "Customer Login";
+  if (pathname === "/register") return "Customer Registration";
+  if (pathname === "/returns-and-exchange") return "Returns & Exchange";
+  return pathname.replace(/^\//, "").replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) || "Store Page";
+}
+
+function extractProductId(rawPath: string, bodyProductId: unknown): string | null {
+  if (typeof bodyProductId === "string" && bodyProductId.trim()) {
+    return bodyProductId.trim().slice(0, 120);
+  }
+  const [pathname] = rawPath.split("?");
+  const match = pathname.match(/^\/product\/([^/?#]+)/);
+  return match?.[1] ? decodeURIComponent(match[1]).slice(0, 120) : null;
+}
+
 export async function POST(req: Request) {
   try {
+    if (await isRateLimited(req, "track-visit", 60, 60_000)) {
+      return NextResponse.json({ success: false, restricted: false, error: "Rate limit exceeded" }, { status: 429 });
+    }
     const ip = getClientIp(req);
     const body = await req.json().catch(() => ({}));
-    const path = typeof body.path === "string" ? body.path.slice(0, 200) : "/";
+    const rawPath = typeof body.path === "string" ? body.path.trim().slice(0, 300) : "/";
+    const path = rawPath.startsWith("/") ? rawPath : "/";
     const referrer = typeof body.referrer === "string" ? body.referrer.slice(0, 300) : "";
+    const requestedViewType = body.viewType === "quick_view" ? "quick_view" : undefined;
     const userAgent = req.headers.get("user-agent") || "";
     const device = parseDevice(userAgent);
 
-    // Get active user if logged in
-    const user = await getSessionUser();
+    const shouldTrackPublic = !path.startsWith("/admin") && !path.startsWith("/api");
+    const targetProductId = shouldTrackPublic ? extractProductId(path, body.productId) : null;
+    const hasSessionCookie = (req.headers.get("cookie") || "").includes("bhatia_session");
 
-    // Check if IP or User is restricted
-    const restrictedRecord = await db
-      .select({ value: storeSettings.value })
-      .from(storeSettings)
-      .where(eq(storeSettings.key, "restricted_users"))
-      .limit(1);
-
-    const restrictedList: string[] =
-      restrictedRecord[0] && Array.isArray(restrictedRecord[0].value)
-        ? (restrictedRecord[0].value as string[]).map((s) => String(s).toLowerCase().trim())
-        : [];
+    // Use cached restricted list, single-flight cached product lookup, and buffered visitor logging
+    // so 50k concurrent visitors never cause PostgreSQL row-lock pileups.
+    const [user, restrictedList, foundProduct] = await Promise.all([
+      hasSessionCookie ? getSessionUser() : Promise.resolve(null),
+      cachedFetch("settings:restricted_users", 30_000, async () => {
+        const rows = await db
+          .select({ value: storeSettings.value })
+          .from(storeSettings)
+          .where(eq(storeSettings.key, "restricted_users"))
+          .limit(1);
+        return rows[0] && Array.isArray(rows[0].value)
+          ? (rows[0].value as string[]).map((s) => String(s).toLowerCase().trim())
+          : [];
+      }),
+      targetProductId
+        ? cachedFetch(`products:meta:${targetProductId}`, 60_000, async () => {
+            const rows = await db
+              .select({
+                id: products.id,
+                name: products.name,
+                category: products.category,
+                image: products.image,
+                price: products.price,
+              })
+              .from(products)
+              .where(eq(products.id, targetProductId))
+              .limit(1);
+            return rows[0] ?? null;
+          })
+        : Promise.resolve(null),
+    ]);
 
     const isIpRestricted = restrictedList.includes(ip.toLowerCase());
     const isEmailRestricted = user?.email ? restrictedList.includes(user.email.toLowerCase()) : false;
@@ -79,45 +138,31 @@ export async function POST(req: Request) {
     const isRestricted = user?.role === "admin" ? false : isIpRestricted || isEmailRestricted || isUserIdRestricted;
 
     // Don't record admin panel visits in public visitor logs
-    if (!path.startsWith("/admin") && !path.startsWith("/api")) {
-      const logsRecord = await db
-        .select({ value: storeSettings.value })
-        .from(storeSettings)
-        .where(eq(storeSettings.key, "visitor_logs"))
-        .limit(1);
-
-      let logs: VisitorLogEntry[] =
-        logsRecord[0] && Array.isArray(logsRecord[0].value)
-          ? (logsRecord[0].value as VisitorLogEntry[])
-          : [];
+    if (shouldTrackPublic) {
+      const productMeta = foundProduct;
+      const viewType: "page" | "product" | "quick_view" =
+        requestedViewType || (productMeta ? "product" : "page");
 
       const newEntry: VisitorLogEntry = {
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         ip,
         path,
+        pageTitle: derivePageTitle(path, productMeta?.name),
         referrer,
         device,
         userName: user?.name || "Guest Visitor",
         userEmail: user?.email || null,
         userId: user?.id || null,
+        productId: productMeta?.id || targetProductId || null,
+        productName: productMeta?.name || null,
+        productCategory: productMeta?.category || null,
+        productImage: productMeta?.image || null,
+        productPrice: productMeta?.price || null,
+        viewType,
         timestamp: new Date().toISOString(),
       };
 
-      // Keep recent 150 visits
-      logs = [newEntry, ...logs.slice(0, 149)];
-
-      if (logsRecord[0]) {
-        await db
-          .update(storeSettings)
-          .set({ value: logs, updatedAt: new Date() })
-          .where(eq(storeSettings.key, "visitor_logs"));
-      } else {
-        await db.insert(storeSettings).values({
-          key: "visitor_logs",
-          value: logs,
-          updatedAt: new Date(),
-        });
-      }
+      await recordVisitorEntry(newEntry);
     }
 
     return NextResponse.json({

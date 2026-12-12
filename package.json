@@ -2,12 +2,13 @@
   "name": "nextjs-postgresql-template",
   "private": true,
   "scripts": {
-    "dev": "drizzle-kit push && next dev",
-    "build": "drizzle-kit push && next build",
+    "dev": "next dev",
+    "build": "next build",
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "db:push": "drizzle-kit push",
+    "db:indexes": "node scripts/create-db-indexes.mjs",
     "db:seed-categories": "node scripts/seed-categories.mjs",
     "db:migrate-product-categories": "node scripts/migrate-legacy-product-categories.mjs"
   },

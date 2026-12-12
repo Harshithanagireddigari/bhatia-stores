@@ -11,6 +11,7 @@ export interface OrderMessageData {
   address?: string;
   city?: string;
   phone: string;
+  deliveryOtp?: string;
 }
 
 export interface BOQMessageData {
@@ -31,19 +32,21 @@ export function getWhatsAppUrl(phone: string, text: string): string {
   return `https://wa.me/${formattedPhone}?text=${encodeURIComponent(text)}`;
 }
 
-/**
- * Generate Professional Formatted WhatsApp Message for Customer Orders
- */
-export interface OrderMessageData {
-  orderId: string;
-  customerName: string;
-  status: string;
-  totalAmount: string;
-  paymentMethod?: string;
-  address?: string;
-  city?: string;
-  phone: string;
-  deliveryOtp?: string;
+function getStatusCopy(status: string) {
+  const normalized = status.trim().toLowerCase().replace(/\s+/g, "_");
+  const messages: Record<string, { heading: string; body: string }> = {
+    pending: { heading: "ORDER RECEIVED", body: "We have received your order and will review it shortly." },
+    confirmed: { heading: "ORDER CONFIRMED", body: "Your order is confirmed. We are preparing it with care." },
+    shipped: { heading: "ORDER DISPATCHED", body: "Your order is on its way. You can follow its progress from the tracking link below." },
+    out_for_delivery: { heading: "OUT FOR DELIVERY", body: "Your order is with the delivery partner and is expected shortly." },
+    delivered: { heading: "ORDER DELIVERED", body: "Your order has been marked as delivered. Thank you for shopping with us." },
+    cancelled: { heading: "ORDER CANCELLED", body: "This order has been cancelled. Please reply here if you need any assistance." },
+  };
+
+  return messages[normalized] || {
+    heading: `ORDER ${normalized.replace(/_/g, " ").toUpperCase()}`,
+    body: "There is an update to your order.",
+  };
 }
 
 /**
@@ -60,29 +63,32 @@ export function formatOrderWhatsAppMessage({
   deliveryOtp,
 }: OrderMessageData): string {
   const shortId = orderId.slice(0, 8).toUpperCase();
-  const upperStatus = status.toUpperCase();
+  const statusCopy = getStatusCopy(status);
+  const total = Number(totalAmount);
+  const formattedTotal = Number.isFinite(total) ? total.toLocaleString("en-IN", { minimumFractionDigits: 2 }) : totalAmount;
 
-  return `✨ *THE BHATIAS — PREMIUM HARDWARE STORE* ✨
-─────────────────────────────
-📦 *ORDER UPDATE: #${shortId}*
+  return `*THE BHATIAS*
+Premium Hardware & Sanitaryware
+------------------------------
+*${statusCopy.heading}*
 
-Dear *${customerName}*,
+Hi *${customerName}*,
+${statusCopy.body}
 
-Thank you for shopping with *The Bhatias Premium Hardware Store*! Your order status has been updated.
-
-📋 *Order Details:*
-• *Order ID:* #${shortId}
-• *Current Status:* ${upperStatus} ✓
-• *Total Amount:* ₹${parseFloat(totalAmount).toLocaleString("en-IN", { minimumFractionDigits: 2 })}
-• *Payment Method:* ${paymentMethod}
-${deliveryOtp ? `\n🔑 *YOUR DELIVERY VERIFICATION OTP:* *${deliveryOtp}*\n_(Please share this 4-digit OTP with your delivery executive upon arrival to receive your parcel)_\n` : ""}
-${address ? `📍 *Delivery Address:*\n${address}${city ? `, ${city}` : ""}\n` : ""}
-🚚 *Live Order Tracking:*
+*ORDER SUMMARY*
+Order number: *#${shortId}*
+Final bill: *₹${formattedTotal}*
+Payment: *${paymentMethod}*
+${deliveryOtp ? `\n*DELIVERY VERIFICATION CODE*
+*${deliveryOtp}*
+Share this 4-digit code only when the delivery partner arrives.\n` : ""}${address ? `\n*DELIVERY ADDRESS*
+${address}${city ? `, ${city}` : ""}\n` : ""}
+*TRACK YOUR ORDER*
 https://bhatia-stores.vercel.app/orders/${orderId}
 
-If you have any questions or require installation support, reply directly to this chat or call us at +91 98765 43210.
+Need help with delivery or installation? Reply to this chat or call +91 91204 35950.
 
-*The Bhatias Premium Hardware Store*`;
+_Thank you for choosing The Bhatias._`;
 }
 
 /**
@@ -123,12 +129,22 @@ export async function sendCustomerOrderWhatsAppSMS({
   orderId,
   totalAmount,
   itemsCount,
+  status = "confirmed",
+  paymentMethod,
+  address,
+  city,
+  deliveryOtp,
 }: {
   phone: string;
   customerName: string;
   orderId: string;
   totalAmount: string;
   itemsCount: number;
+  status?: string;
+  paymentMethod?: string;
+  address?: string;
+  city?: string;
+  deliveryOtp?: string;
 }) {
   const cleanPhone = phone.replace(/[^0-9]/g, "");
   const formattedPhone = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
@@ -136,9 +152,13 @@ export async function sendCustomerOrderWhatsAppSMS({
   const messageText = formatOrderWhatsAppMessage({
     orderId,
     customerName,
-    status: "Confirmed",
+    status,
     totalAmount,
     phone,
+    paymentMethod,
+    address,
+    city,
+    deliveryOtp,
   });
 
   // 1. WhatsApp Business API / Twilio WhatsApp Integration
@@ -166,27 +186,15 @@ export async function sendCustomerOrderWhatsAppSMS({
     }
   }
 
-  // 2. SMS Gateway Integration (Fast2SMS / Twilio)
-  const smsApiKey = process.env.FAST2SMS_API_KEY || process.env.SMS_API_KEY;
-
-  if (smsApiKey) {
-    try {
-      await fetch("https://www.fast2sms.com/dev/bulkV2", {
-        method: "POST",
-        headers: {
-          authorization: smsApiKey,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          route: "q",
-          message: `Order #${orderId.slice(0, 8).toUpperCase()} confirmed at The Bhatias! Total: ₹${totalAmount}. Track: https://bhatia-stores.vercel.app/orders/${orderId}`,
-          language: "english",
-          flash: 0,
-          numbers: cleanPhone.slice(-10),
-        }),
-      });
-    } catch (err) {
-      console.warn("SMS API delivery error:", err);
-    }
-  }
+  // 2. SMS Gateway Integration (Twilio / Fast2SMS / MSG91 / Webhook)
+  const { sendDirectSmsOtp } = await import("@/lib/otp-delivery");
+  const shortOrderId = orderId.slice(0, 8).toUpperCase();
+  const smsBody = deliveryOtp
+    ? `The Bhatias: Order #${shortOrderId} (${status.replace(/_/g, " ").toUpperCase()}) - Delivery OTP: ${deliveryOtp}. Share this code with your delivery partner.`
+    : `The Bhatias: Order #${shortOrderId} (${status.replace(/_/g, " ").toUpperCase()}), Total Rs.${totalAmount}.`;
+  await sendDirectSmsOtp({
+    phone,
+    message: smsBody,
+    otpCode: deliveryOtp || "",
+  });
 }

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import Sidebar from "@/components/admin/Sidebar";
 import Header from "@/components/admin/Header";
-import { Truck } from "lucide-react";
+import { ReceiptIndianRupee, Truck } from "lucide-react";
 
 type Settings = {
   storeName: string;
@@ -13,6 +13,9 @@ type Settings = {
   prepaidEnabled: boolean;
   codEnabled: boolean;
   codLimit: string;
+  deliveryFee: string;
+  taxRate: string;
+  taxLabel: string;
   homepageSections: boolean;
   maintenanceMode: boolean;
   shiprocketEmail: string;
@@ -28,6 +31,9 @@ const defaults: Settings = {
   prepaidEnabled: true,
   codEnabled: true,
   codLimit: "",
+  deliveryFee: "0",
+  taxRate: "0",
+  taxLabel: "GST",
   homepageSections: true,
   maintenanceMode: false,
   shiprocketEmail: "",
@@ -76,6 +82,9 @@ export default function AdminSettingsPage() {
         prepaidEnabled: settings.prepaidEnabled,
         codEnabled: settings.codEnabled,
         codLimit: settings.codLimit,
+        deliveryFee: settings.deliveryFee,
+        taxRate: settings.taxRate,
+        taxLabel: settings.taxLabel,
         homepageSections: settings.homepageSections,
         maintenanceMode: settings.maintenanceMode,
       };
@@ -204,6 +213,37 @@ export default function AdminSettingsPage() {
                   value={settings.codLimit}
                   onChange={(codLimit) => setSettings({ ...settings, codLimit })}
                 />
+              </div>
+            </section>
+
+            <section className="rounded-2xl border border-[#e2d5c3] bg-white p-6 shadow-sm dark:border-[#4b3d2b] dark:bg-gray-800">
+              <div className="flex items-center gap-2">
+                <ReceiptIndianRupee className="text-[#b49663]" size={20} />
+                <h2 className="font-semibold text-gray-900 dark:text-white">Checkout Billing</h2>
+              </div>
+              <p className="mt-1 text-xs text-gray-500">
+                Set the charges included in every customer&apos;s final bill. The total is calculated securely on the server before COD or Razorpay payment.
+              </p>
+              <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                <Field
+                  label="Delivery charge (₹)"
+                  type="number"
+                  value={settings.deliveryFee}
+                  onChange={(deliveryFee) => setSettings({ ...settings, deliveryFee })}
+                />
+                <Field
+                  label="Tax rate (%)"
+                  type="number"
+                  value={settings.taxRate}
+                  onChange={(taxRate) => setSettings({ ...settings, taxRate })}
+                />
+                <div className="sm:col-span-2">
+                  <Field
+                    label="Tax label"
+                    value={settings.taxLabel}
+                    onChange={(taxLabel) => setSettings({ ...settings, taxLabel })}
+                  />
+                </div>
               </div>
             </section>
 

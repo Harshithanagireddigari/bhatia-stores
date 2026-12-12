@@ -2,10 +2,14 @@ import { NextResponse } from "next/server";
 import { db } from "@/db";
 import { coupons, orders } from "@/db/schema";
 import { getSessionUser } from "@/lib/auth";
-import { eq, and } from "drizzle-orm";
+import { isRateLimited } from "@/lib/rate-limit";
+import { eq } from "drizzle-orm";
 
 export async function POST(req: Request) {
   try {
+    if (await isRateLimited(req, "coupon-validate", 20, 15 * 60_000)) {
+      return NextResponse.json({ error: "Too many coupon attempts. Please try again later." }, { status: 429 });
+    }
     const { code, cartSubtotal } = await req.json();
 
     if (!code) {

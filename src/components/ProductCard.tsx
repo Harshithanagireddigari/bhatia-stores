@@ -7,6 +7,7 @@ import { ShoppingCart, Heart, Eye } from "lucide-react";
 import { useCart } from "./CartContext";
 import { useWishlist } from "./WishlistContext";
 import ProductQuickViewModal from "./ProductQuickViewModal";
+import { shouldBypassNextImageOptimizer } from "@/lib/image-url";
 
 export type Product = {
   id: string;
@@ -54,6 +55,7 @@ export default function ProductCard({ product }: Props) {
               fill
               sizes="(max-width: 639px) 48vw, (max-width: 1023px) 33vw, 25vw"
               loading="lazy"
+              unoptimized={shouldBypassNextImageOptimizer(imgSrc)}
               onError={() => setImgSrc("/products/catalog/hindware-05.jpg")}
               className="object-cover transition-transform duration-500 ease-[cubic-bezier(0.25,0.1,0.25,1)] group-hover:scale-105"
             />

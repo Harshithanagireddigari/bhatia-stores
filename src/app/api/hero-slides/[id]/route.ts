@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { heroSlides } from "@/db/schema";
 import { getSessionUser } from "@/lib/auth";
 import cloudinary from "@/lib/cloudinary";
+import { invalidateCache } from "@/lib/server-cache";
 
 function isValidImageUrl(value: unknown): value is string {
   if (typeof value !== "string" || !value.trim()) return false;
@@ -49,6 +51,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     if (changes.imagePublicId && changes.imagePublicId !== current[0].imagePublicId) {
       if (current[0].imagePublicId) void cloudinary.uploader.destroy(current[0].imagePublicId, { resource_type: "image" }).catch((error) => console.error("Previous hero image cleanup failed:", error));
     }
+    invalidateCache("hero:");
+    revalidatePath("/");
     return NextResponse.json(updated[0]);
   } catch {
     return NextResponse.json({ error: "Could not update the hero slide." }, { status: 400 });
@@ -63,5 +67,7 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
   if (deleted[0].imagePublicId) {
     void cloudinary.uploader.destroy(deleted[0].imagePublicId, { resource_type: "image" }).catch((error) => console.error("Hero image cleanup failed:", error));
   }
+  invalidateCache("hero:");
+  revalidatePath("/");
   return NextResponse.json({ success: true });
 }

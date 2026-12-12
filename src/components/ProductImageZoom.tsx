@@ -167,6 +167,9 @@ export default function ProductImageZoom({ src, alt, galleryImages }: ProductIma
             src={currentSrc}
             alt={alt}
             draggable={false}
+            loading="eager"
+            fetchPriority="high"
+            decoding="async"
             style={{
               transform: `scale(${touchScale}) translate(${touchPan.x / touchScale}px, ${touchPan.y / touchScale}px)`,
               transition: touchScale === 1 ? "transform 0.3s cubic-bezier(0.25, 0.1, 0.25, 1)" : "none",
@@ -285,6 +288,8 @@ export default function ProductImageZoom({ src, alt, galleryImages }: ProductIma
                   <img
                     src={img}
                     alt={`${alt} ${label}`}
+                    loading="lazy"
+                    decoding="async"
                     className="h-full w-full object-contain p-0.5"
                   />
                 </div>
@@ -444,7 +449,7 @@ export default function ProductImageZoom({ src, alt, galleryImages }: ProductIma
                     activeIndex === idx ? "border-amber-400 scale-110" : "border-white/30 opacity-60 hover:opacity-100"
                   }`}
                 >
-                  <img src={img} alt={`Thumbnail ${idx + 1}`} className="h-full w-full object-cover" />
+                  <img src={img} alt={`Thumbnail ${idx + 1}`} loading="lazy" decoding="async" className="h-full w-full object-cover" />
                 </button>
               ))}
             </div>

@@ -6,6 +6,7 @@ import {
   numeric,
   pgEnum,
   jsonb,
+  index,
 } from "drizzle-orm/pg-core";
 
 export const roleEnum = pgEnum("role", ["admin", "customer"]);
@@ -52,7 +53,11 @@ export const products = pgTable("products", {
   isFeatured: integer("is_featured").notNull().default(0),
   stock: integer("stock").notNull().default(0),
   createdAt: timestamp("created_at").defaultNow().notNull(),
-});
+}, (t) => [
+  index("idx_products_category").on(t.category),
+  index("idx_products_sort_created").on(t.sortOrder, t.createdAt),
+  index("idx_products_featured").on(t.isFeatured),
+]);
 
 export const orders = pgTable("orders", {
   id: text("id").primaryKey(),
@@ -75,7 +80,10 @@ export const orders = pgTable("orders", {
   trackingUrl: text("tracking_url"),
   deliveredAt: timestamp("delivered_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
-});
+}, (t) => [
+  index("idx_orders_user_created").on(t.userId, t.createdAt),
+  index("idx_orders_status").on(t.status),
+]);
 
 export const orderItems = pgTable("order_items", {
   id: text("id").primaryKey(),
@@ -97,7 +105,9 @@ export const sessions = pgTable("sessions", {
     .references(() => users.id, { onDelete: "cascade" }),
   expiresAt: timestamp("expires_at").notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
-});
+}, (t) => [
+  index("idx_sessions_user_expires").on(t.userId, t.expiresAt),
+]);
 
 export const passwordResetTokens = pgTable("password_reset_tokens", {
   id: text("id").primaryKey(),
@@ -136,7 +146,9 @@ export const paymentOrders = pgTable("payment_orders", {
   razorpayPaymentId: text("razorpay_payment_id").unique(),
   expiresAt: timestamp("expires_at").notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
-});
+}, (t) => [
+  index("idx_payment_orders_user_expires").on(t.userId, t.expiresAt),
+]);
 
 export const rateLimits = pgTable("rate_limits", {
   key: text("key").primaryKey(),
@@ -187,7 +199,9 @@ export const reviews = pgTable("reviews", {
   comment: text("comment").notNull(),
   verifiedPurchase: integer("verified_purchase").notNull().default(1),
   createdAt: timestamp("created_at").defaultNow().notNull(),
-});
+}, (t) => [
+  index("idx_reviews_product_id").on(t.productId),
+]);
 
 export const returns = pgTable("returns", {
   id: text("id").primaryKey(),

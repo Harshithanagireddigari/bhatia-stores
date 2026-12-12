@@ -1,10 +1,11 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Search, X, Filter, RotateCcw, ShieldCheck, Droplet, Sparkles, Scale } from "lucide-react";
+import { Search, X, Filter, RotateCcw, Scale, ArrowRight } from "lucide-react";
 import ProductCard from "@/components/ProductCard";
 import Image from "next/image";
+import { shouldBypassNextImageOptimizer } from "@/lib/image-url";
 
 interface Product {
   id: string;
@@ -31,23 +32,48 @@ function ShopContent() {
   const [categories, setCategories] = useState<ShopCategory[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // Filters state
-  const [category, setCategory] = useState<string>("");
+  const searchParams = useSearchParams();
+  const router = useRouter();
+  const search = searchParams.get("search")?.trim() ?? "";
+  const urlCategory = searchParams.get("category")?.trim() ?? "";
+  const urlMaxPrice = searchParams.get("maxPrice")?.trim() ?? "";
+
+  // Filters state (initialized & kept synced with URL query parameters)
+  const [category, setCategory] = useState<string>(urlCategory);
   const [selectedFinish, setSelectedFinish] = useState<string>("All");
   const [selectedMount, setSelectedMount] = useState<string>("All");
   const [waterSavingOnly, setWaterSavingOnly] = useState<boolean>(false);
   const [antiRustOnly, setAntiRustOnly] = useState<boolean>(false);
   const [sensorOnly, setSensorOnly] = useState<boolean>(false);
-  const [maxPriceFilter, setMaxPriceFilter] = useState<string>("");
+  const [maxPriceFilter, setMaxPriceFilter] = useState<string>(urlMaxPrice);
+  const [sortBy, setSortBy] = useState<"featured" | "price-asc" | "price-desc">("featured");
+  const [visibleLimit, setVisibleLimit] = useState<number>(24);
   const [showFiltersMobile, setShowFiltersMobile] = useState<boolean>(false);
 
   // Compare state
   const [compareList, setCompareList] = useState<Product[]>([]);
   const [showCompareModal, setShowCompareModal] = useState<boolean>(false);
 
-  const searchParams = useSearchParams();
-  const router = useRouter();
-  const search = searchParams.get("search")?.trim() ?? "";
+  useEffect(() => {
+    setCategory(urlCategory);
+    setVisibleLimit(24);
+  }, [urlCategory]);
+
+  useEffect(() => {
+    setMaxPriceFilter(urlMaxPrice);
+  }, [urlMaxPrice]);
+
+  function selectCategory(nextCategory: string) {
+    setCategory(nextCategory);
+    setVisibleLimit(24);
+    const params = new URLSearchParams(searchParams.toString());
+    if (nextCategory) {
+      params.set("category", nextCategory);
+    } else {
+      params.delete("category");
+    }
+    router.replace(params.size ? `/shop?${params.toString()}` : "/shop", { scroll: false });
+  }
 
   useEffect(() => {
     async function fetchCategories() {
@@ -120,7 +146,47 @@ function ShopContent() {
     maxPriceFilter,
   ]);
 
-  const categoryFilters: ShopCategory[] = [{ name: "All", productCount: products.length }, ...categories];
+  const categoryFilters: ShopCategory[] = useMemo(() => {
+    const merged = [...categories];
+    for (const p of products) {
+      if (p.category && !merged.some((c) => c.name === p.category)) {
+        merged.push({
+          name: p.category,
+          productCount: products.filter((item) => item.category === p.category).length,
+        });
+      }
+    }
+    const sorted = merged.sort((a, b) => {
+      if ((a.productCount > 0) !== (b.productCount > 0)) return a.productCount > 0 ? -1 : 1;
+      return b.productCount - a.productCount || a.name.localeCompare(b.name);
+    });
+    const totalCount = sorted.reduce((sum, item) => sum + item.productCount, 0) || products.length;
+    return [{ name: "All", productCount: totalCount }, ...sorted];
+  }, [categories, products]);
+
+  const sortedProducts = useMemo(() => {
+    const list = [...products];
+    if (sortBy === "price-asc") {
+      list.sort((a, b) => Number(a.price) - Number(b.price));
+    } else if (sortBy === "price-desc") {
+      list.sort((a, b) => Number(b.price) - Number(a.price));
+    }
+    return list;
+  }, [products, sortBy]);
+
+  const groupedSections = useMemo(() => {
+    const map = new Map<string, Product[]>();
+    for (const item of sortedProducts) {
+      const catName = item.category || "Other Products";
+      const existing = map.get(catName);
+      if (existing) existing.push(item);
+      else map.set(catName, [item]);
+    }
+    return Array.from(map.entries()).map(([catName, items]) => ({
+      name: catName,
+      items,
+    }));
+  }, [sortedProducts]);
 
   function toggleCompareProduct(product: Product) {
     if (compareList.some((p) => p.id === product.id)) {
@@ -142,7 +208,9 @@ function ShopContent() {
     setAntiRustOnly(false);
     setSensorOnly(false);
     setMaxPriceFilter("");
-    if (search) router.replace("/shop");
+    setSortBy("featured");
+    setVisibleLimit(24);
+    router.replace("/shop", { scroll: false });
   }
 
   function submitSearch(event: React.FormEvent<HTMLFormElement>) {
@@ -206,7 +274,7 @@ function ShopContent() {
             return (
               <button
                 key={cat.name}
-                onClick={() => setCategory(cat.name === "All" ? "" : cat.name)}
+                onClick={() => selectCategory(cat.name === "All" ? "" : cat.name)}
                 className={`shrink-0 flex items-center gap-2 px-4 py-2 rounded-full text-xs font-bold transition-all shadow-sm ${
                   isActive
                     ? "bg-[#b49663] text-white shadow-md scale-102"
@@ -285,7 +353,31 @@ function ShopContent() {
                 <option value="Concealed">Concealed / In-Wall</option>
               </select>
 
-              {(category || selectedFinish !== "All" || selectedMount !== "All" || waterSavingOnly || antiRustOnly || sensorOnly || search) && (
+              <select
+                value={maxPriceFilter}
+                onChange={(e) => setMaxPriceFilter(e.target.value)}
+                aria-label="Maximum price filter"
+                className="px-3 py-2 text-xs font-semibold border border-stone-200 dark:border-stone-700 rounded-xl bg-stone-50 dark:bg-stone-950 text-stone-900 dark:text-white outline-none focus:border-[#b49663]"
+              >
+                <option value="">All Prices</option>
+                <option value="500">Under ₹500</option>
+                <option value="1000">Under ₹1,000</option>
+                <option value="1500">Under ₹1,500</option>
+                <option value="3000">Under ₹3,000</option>
+              </select>
+
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as "featured" | "price-asc" | "price-desc")}
+                aria-label="Sort products"
+                className="px-3 py-2 text-xs font-semibold border border-stone-200 dark:border-stone-700 rounded-xl bg-stone-50 dark:bg-stone-950 text-stone-900 dark:text-white outline-none focus:border-[#b49663]"
+              >
+                <option value="featured">Sort: Featured</option>
+                <option value="price-asc">Price: Low to High</option>
+                <option value="price-desc">Price: High to Low</option>
+              </select>
+
+              {(category || selectedFinish !== "All" || selectedMount !== "All" || waterSavingOnly || antiRustOnly || sensorOnly || maxPriceFilter || search) && (
                 <button
                   onClick={resetAllFilters}
                   className="flex items-center gap-1 px-3 py-2 rounded-xl text-xs font-bold text-red-600 bg-red-50 hover:bg-red-100 transition dark:bg-red-950/40 dark:text-red-300"
@@ -368,41 +460,152 @@ function ShopContent() {
               </div>
             ))}
           </div>
-        ) : products.length === 0 ? (
-          <div className="mt-12 text-center py-12 bg-white dark:bg-stone-900 rounded-3xl border border-stone-200 dark:border-stone-800">
-            <p className="text-sm font-semibold text-stone-500 dark:text-stone-400">
-              No matching products found. Try changing your filters.
+        ) : sortedProducts.length === 0 ? (
+          <div className="mt-12 text-center py-12 bg-white dark:bg-stone-900 rounded-3xl border border-stone-200 dark:border-stone-800 px-4">
+            <p className="text-sm font-semibold text-stone-600 dark:text-stone-300">
+              {category
+                ? `No matching products found in "${category}".`
+                : "No matching products found. Try changing your filters."}
             </p>
-            <button
-              onClick={resetAllFilters}
-              className="mt-4 px-4 py-2 rounded-full bg-[#b49663] text-white text-xs font-bold"
-            >
-              Reset All Filters
-            </button>
-          </div>
-        ) : (
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-2 sm:gap-6 md:grid-cols-3 lg:grid-cols-4">
-            {products.map((product) => {
-              const isCompared = compareList.some((p) => p.id === product.id);
-              return (
-                <div key={product.id} className="relative group flex flex-col justify-between">
-                  <ProductCard product={product} />
-
-                  {/* Compare Button Toggle */}
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+              {categoryFilters
+                .filter((c) => c.name !== "All" && c.productCount > 0)
+                .slice(0, 4)
+                .map((c) => (
                   <button
-                    onClick={() => toggleCompareProduct(product)}
-                    className={`mt-2 w-full flex items-center justify-center gap-1.5 py-1.5 rounded-xl text-[11px] font-bold border transition ${
-                      isCompared
-                        ? "bg-[#b49663] text-white border-[#b49663]"
-                        : "bg-stone-50 dark:bg-stone-950 text-stone-600 dark:text-stone-400 border-stone-200 dark:border-stone-800 hover:border-[#b49663]"
-                    }`}
+                    key={c.name}
+                    onClick={() => selectCategory(c.name)}
+                    className="rounded-full border border-[#b49663]/40 bg-[#faf5ec] px-4 py-2 text-xs font-bold text-[#745624] hover:bg-[#b49663] hover:text-white transition dark:bg-stone-800 dark:text-[#e2c792]"
                   >
-                    <Scale size={13} />
-                    <span>{isCompared ? "Added to Compare ✓" : "+ Compare"}</span>
+                    Browse {c.name} ({c.productCount})
                   </button>
-                </div>
+                ))}
+              <button
+                onClick={resetAllFilters}
+                className="px-4 py-2 rounded-full bg-[#b49663] text-white text-xs font-bold"
+              >
+                View All Products
+              </button>
+            </div>
+          </div>
+        ) : !category && groupedSections.length > 1 ? (
+          <div className="space-y-12">
+            {groupedSections.map((section) => {
+              const previewItems = section.items.slice(0, 8);
+              const remainingInCategory = section.items.length - previewItems.length;
+
+              return (
+                <section key={section.name} className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-200 pb-3 dark:border-stone-800">
+                    <div>
+                      <h2 className="font-serif text-xl font-bold text-stone-900 dark:text-white sm:text-2xl">
+                        {section.name}
+                      </h2>
+                      <p className="text-xs text-stone-500 dark:text-stone-400">
+                        {section.items.length} {section.items.length === 1 ? "product" : "products"} available
+                      </p>
+                    </div>
+                    <button
+                      onClick={() => selectCategory(section.name)}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[#b49663]/50 bg-[#faf5ec] px-4 py-1.5 text-xs font-bold text-[#745624] transition hover:bg-[#b49663] hover:text-white dark:bg-stone-900 dark:text-[#e2c792]"
+                    >
+                      <span>View {section.name}</span>
+                      <ArrowRight size={13} />
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-2 sm:gap-6 md:grid-cols-3 lg:grid-cols-4">
+                    {previewItems.map((product) => {
+                      const isCompared = compareList.some((p) => p.id === product.id);
+                      return (
+                        <div key={product.id} className="relative group flex flex-col justify-between">
+                          <ProductCard product={product} />
+
+                          <button
+                            onClick={() => toggleCompareProduct(product)}
+                            className={`mt-2 w-full flex items-center justify-center gap-1.5 py-1.5 rounded-xl text-[11px] font-bold border transition ${
+                              isCompared
+                                ? "bg-[#b49663] text-white border-[#b49663]"
+                                : "bg-stone-50 dark:bg-stone-950 text-stone-600 dark:text-stone-400 border-stone-200 dark:border-stone-800 hover:border-[#b49663]"
+                            }`}
+                          >
+                            <Scale size={13} />
+                            <span>{isCompared ? "Added to Compare ✓" : "+ Compare"}</span>
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {remainingInCategory > 0 && (
+                    <div className="flex justify-center pt-1">
+                      <button
+                        onClick={() => selectCategory(section.name)}
+                        className="inline-flex items-center gap-2 rounded-full border border-stone-200 bg-white px-5 py-2 text-xs font-bold text-stone-700 shadow-sm hover:border-[#b49663] hover:text-[#745624] dark:border-stone-800 dark:bg-stone-900 dark:text-stone-200"
+                      >
+                        <span>Show all {section.items.length} products in {section.name}</span>
+                        <ArrowRight size={14} />
+                      </button>
+                    </div>
+                  )}
+                </section>
               );
             })}
+          </div>
+        ) : (
+          <div className="space-y-6">
+            {category && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#b49663]/30 bg-[#faf5ec]/80 px-4 py-3 dark:border-[#b49663]/20 dark:bg-stone-900">
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-widest text-[#745624] dark:text-[#e2c792]">
+                    Category Filter Active
+                  </p>
+                  <h2 className="font-serif text-lg font-bold text-stone-900 dark:text-white">
+                    {category} ({sortedProducts.length})
+                  </h2>
+                </div>
+                <button
+                  onClick={() => selectCategory("")}
+                  className="rounded-full border border-stone-200 bg-white px-3.5 py-1.5 text-xs font-bold text-stone-700 hover:border-[#b49663] dark:border-stone-700 dark:bg-stone-800 dark:text-stone-200"
+                >
+                  Show All Categories
+                </button>
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-2 sm:gap-6 md:grid-cols-3 lg:grid-cols-4">
+              {sortedProducts.slice(0, visibleLimit).map((product) => {
+                const isCompared = compareList.some((p) => p.id === product.id);
+                return (
+                  <div key={product.id} className="relative group flex flex-col justify-between">
+                    <ProductCard product={product} />
+
+                    <button
+                      onClick={() => toggleCompareProduct(product)}
+                      className={`mt-2 w-full flex items-center justify-center gap-1.5 py-1.5 rounded-xl text-[11px] font-bold border transition ${
+                        isCompared
+                          ? "bg-[#b49663] text-white border-[#b49663]"
+                          : "bg-stone-50 dark:bg-stone-950 text-stone-600 dark:text-stone-400 border-stone-200 dark:border-stone-800 hover:border-[#b49663]"
+                      }`}
+                    >
+                      <Scale size={13} />
+                      <span>{isCompared ? "Added to Compare ✓" : "+ Compare"}</span>
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+
+            {sortedProducts.length > visibleLimit && (
+              <div className="flex justify-center pt-2">
+                <button
+                  onClick={() => setVisibleLimit((prev) => prev + 24)}
+                  className="rounded-full bg-[#b49663] px-6 py-2.5 text-xs font-bold text-white shadow-md hover:bg-[#967b4b] transition"
+                >
+                  Load More ({sortedProducts.length - visibleLimit} remaining)
+                </button>
+              </div>
+            )}
           </div>
         )}
       </main>
@@ -520,7 +723,7 @@ function ShopContent() {
               {compareList.map((prod) => (
                 <div key={prod.id} className="pt-4 md:pt-0 md:px-3 space-y-3">
                   <div className="relative aspect-square rounded-2xl overflow-hidden bg-stone-50 dark:bg-stone-950 border border-stone-100 dark:border-stone-800">
-                    <Image src={prod.image} alt={prod.name} fill className="object-cover" />
+                    <Image src={prod.image} alt={prod.name} fill unoptimized={shouldBypassNextImageOptimizer(prod.image)} className="object-cover" />
                   </div>
 
                   <h3 className="font-bold text-xs text-stone-900 dark:text-white line-clamp-2">

@@ -6,6 +6,7 @@ import Link from "next/link";
 import { X, ShoppingCart, Heart, ShieldCheck, Check, Star, Eye } from "lucide-react";
 import { useCart } from "./CartContext";
 import { useWishlist } from "./WishlistContext";
+import { shouldBypassNextImageOptimizer } from "@/lib/image-url";
 
 export type FullProduct = {
   id: string;
@@ -49,6 +50,22 @@ export default function ProductQuickViewModal({ productId, onClose }: Props) {
       })
       .catch((err) => console.error("Failed to load product for quick view:", err))
       .finally(() => setLoading(false));
+
+    // Record product quick-view visit for admin live visitor monitoring
+    const currentPath =
+      typeof window !== "undefined" ? `${window.location.pathname}${window.location.search}` : "/shop";
+    if (!currentPath.startsWith("/admin")) {
+      fetch("/api/track-visit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          path: currentPath,
+          productId,
+          viewType: "quick_view",
+          referrer: typeof document !== "undefined" ? document.referrer : "",
+        }),
+      }).catch(() => {});
+    }
   }, [productId]);
 
   if (!productId) return null;
@@ -93,6 +110,7 @@ export default function ProductQuickViewModal({ productId, onClose }: Props) {
                   src={activeImage || product.image}
                   alt={product.name}
                   fill
+                  unoptimized={shouldBypassNextImageOptimizer(activeImage || product.image)}
                   className="object-cover"
                 />
               </div>

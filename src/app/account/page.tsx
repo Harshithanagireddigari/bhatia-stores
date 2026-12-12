@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import BhatiaRewardsCarousel from "@/components/BhatiaRewardsCarousel";
 
 type User = { name: string; email: string; phone?: string };
 type Order = { id: string; total: string; status: string; createdAt: string; razorpayPaymentId: string | null };
@@ -517,6 +518,11 @@ export default function AccountPage() {
                   >
                     Account settings →
                   </button>
+                </div>
+
+                {/* Minimal Wallet & Rewards Carousel */}
+                <div className="rounded-3xl border border-stone-200 bg-white p-6 shadow-sm dark:border-stone-800 dark:bg-stone-900 transition">
+                  <BhatiaRewardsCarousel />
                 </div>
 
                 {/* Quick Action Cards Grid */}

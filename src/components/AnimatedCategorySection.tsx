@@ -1,6 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowRight, Sparkles } from "lucide-react";
+import { ArrowRight } from "lucide-react";
+import { shouldBypassNextImageOptimizer } from "@/lib/image-url";
 
 export type CategoryDisplayItem = {
   id: string;
@@ -25,11 +26,8 @@ export default function AnimatedCategorySection({ categories }: { categories: Ca
   return (
     <section className="mx-auto max-w-7xl overflow-hidden px-4 py-8 sm:px-6 md:py-16">
       <div className="category-copy-enter text-left sm:text-center">
-        <div className="hidden items-center gap-2 rounded-full border border-[#745624]/40 bg-[#f7f3ec] px-4 py-1.5 text-xs font-bold uppercase tracking-[.25em] text-[#745624] dark:border-[#d4af37]/40 dark:bg-stone-800 dark:text-[#d4af37] sm:inline-flex">
-          <Sparkles size={13} className="text-[#745624] dark:text-[#d4af37]" /> Curated Collections
-        </div>
-        <h2 className="font-serif text-2xl font-medium text-stone-900 sm:mt-3 sm:text-4xl md:text-5xl dark:text-white">Explore By Category</h2>
-        <p className="mx-auto mt-2 hidden max-w-xl text-sm text-stone-700 dark:text-stone-300 sm:block">Discover luxury tiles, sanitaryware, fittings, and architectural finishes designed for modern living.</p>
+        <h2 className="font-serif text-2xl font-medium text-stone-900 dark:text-white sm:text-4xl md:text-5xl">Explore By Category</h2>
+        <p className="mx-auto mt-2 hidden max-w-xl text-sm text-stone-600 dark:text-stone-300 sm:block">Discover luxury tiles, sanitaryware, fittings, and architectural finishes designed for modern living.</p>
         <div className="mt-3 h-0.5 w-12 bg-[#745624] dark:bg-[#d4af37] sm:mx-auto sm:mt-4 sm:w-16" />
       </div>
 
@@ -46,7 +44,7 @@ export default function AnimatedCategorySection({ categories }: { categories: Ca
           return (
             <Link key={category.id} href={`/shop?category=${encodeURIComponent(category.name)}`} className="group relative flex flex-col justify-between overflow-hidden rounded-xl border border-stone-200/90 bg-white p-2.5 shadow-sm transition duration-300 hover:-translate-y-1 hover:border-[#745624] hover:shadow-xl dark:border-stone-800 dark:bg-stone-900 sm:rounded-2xl sm:p-4">
               <div className="relative aspect-square w-full overflow-hidden rounded-lg bg-stone-100 dark:bg-stone-800 sm:aspect-[4/3] sm:rounded-xl">
-                <Image src={image} alt={category.name} fill sizes="(max-width: 639px) 46vw, (max-width: 1023px) 42vw, 22vw" quality={70} className="object-cover transition-transform duration-500 group-hover:scale-105" />
+                <Image src={image} alt={category.name} fill sizes="(max-width: 639px) 46vw, (max-width: 1023px) 42vw, 22vw" quality={70} unoptimized={shouldBypassNextImageOptimizer(image)} className="object-cover transition-transform duration-500 group-hover:scale-105" />
                 <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/10 to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
                 <span className="absolute bottom-3 left-3 translate-y-2 rounded-full bg-black/70 px-3 py-1 text-[11px] font-medium text-white opacity-0 transition duration-300 group-hover:translate-y-0 group-hover:opacity-100">View Collection</span>
               </div>

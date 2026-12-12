@@ -9,6 +9,7 @@ import { categories as categoriesTable, heroSlides, products } from "@/db/schema
 import Hero from "@/components/Hero";
 import DeferredOffersSection from "@/components/DeferredOffersSection";
 import AnimatedCategorySection from "@/components/AnimatedCategorySection";
+import { shouldBypassNextImageOptimizer } from "@/lib/image-url";
 
 export const metadata: Metadata = {
   alternates: { canonical: "/" },
@@ -99,7 +100,7 @@ export default async function HomePage() {
       }));
 
   return (
-    <main className="overflow-hidden bg-[#fbf9f5] text-[#252322] font-sans">
+    <main className="overflow-hidden bg-[#fbf9f5] text-[#252322] dark:bg-[#12100e] dark:text-stone-100 font-sans">
       <Hero slides={activeHeroSlides} />
 
       {/* Motion-Powered Categories Section Right Below Hero */}
@@ -135,6 +136,7 @@ export default async function HomePage() {
                     fill
                     sizes="(max-width: 639px) 46vw, (max-width: 1023px) 42vw, 22vw"
                     quality={70}
+                    unoptimized={shouldBypassNextImageOptimizer(product.image)}
                     className="object-cover transition duration-500 group-hover:scale-105"
                   />
                 </div>

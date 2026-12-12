@@ -6,6 +6,7 @@ import { useCart } from "@/components/CartContext";
 import { toast } from "sonner";
 import { CheckCircle2, MapPin, Tag, Truck, AlertCircle, Loader2, Lock } from "lucide-react";
 import { getProductMeasurements } from "@/lib/product-spec";
+import { calculateOrderPricing } from "@/lib/order-pricing";
 
 declare global {
   interface Window {
@@ -48,6 +49,24 @@ type LocationData = {
   deliveryAvailable: boolean;
 };
 
+type StorefrontSettings = {
+  prepaidEnabled: boolean;
+  codEnabled: boolean;
+  codLimit: string;
+  deliveryFee: number;
+  taxRate: number;
+  taxLabel: string;
+};
+
+const defaultStoreControls: StorefrontSettings = {
+  prepaidEnabled: true,
+  codEnabled: true,
+  codLimit: "",
+  deliveryFee: 0,
+  taxRate: 0,
+  taxLabel: "GST",
+};
+
 export default function CheckoutPage() {
   const { items, total, clearCart } = useCart();
   const router = useRouter();
@@ -58,11 +77,7 @@ export default function CheckoutPage() {
   const [user, setUser] = useState<{ name: string; email: string; phone?: string } | null>(null);
 
   const [paymentMethod, setPaymentMethod] = useState<"razorpay" | "cod">("razorpay");
-  const [storeControls, setStoreControls] = useState<{ prepaidEnabled?: boolean; codEnabled?: boolean; codLimit?: string }>({
-    prepaidEnabled: true,
-    codEnabled: true,
-    codLimit: "",
-  });
+  const [storeControls, setStoreControls] = useState<StorefrontSettings>(defaultStoreControls);
 
   const [form, setForm] = useState({
     name: "",
@@ -126,13 +141,12 @@ export default function CheckoutPage() {
           .catch(() => {});
 
         // 3. Fetch store settings (for COD limits / payment toggles)
-        fetch("/api/admin/settings")
-          .then((r) => r.ok ? r.json() : {})
-          .then((settings: Record<string, any>) => {
-            const storeObj = settings.store || settings;
-            if (storeObj) {
-              setStoreControls(storeObj);
-              if (storeObj.prepaidEnabled === false && storeObj.codEnabled !== false) {
+        fetch("/api/storefront-settings")
+          .then((r) => r.ok ? r.json() : defaultStoreControls)
+          .then((settings: StorefrontSettings) => {
+            if (settings) {
+              setStoreControls({ ...defaultStoreControls, ...settings });
+              if (settings.prepaidEnabled === false && settings.codEnabled !== false) {
                 setPaymentMethod("cod");
               }
             }
@@ -167,8 +181,13 @@ export default function CheckoutPage() {
       : appliedCoupon.discountValue
     : 0;
 
-  const finalDiscount = Math.min(total, Math.max(0, discountAmount));
-  const finalTotal = Math.max(0, total - finalDiscount);
+  const pricing = calculateOrderPricing({
+    subtotal: total,
+    discount: discountAmount,
+    billing: storeControls,
+  });
+  const finalDiscount = pricing.discount;
+  const finalTotal = pricing.total;
 
   // Phone Validation helper
   const validatePhone = (phoneStr: string): boolean => {
@@ -794,17 +813,29 @@ export default function CheckoutPage() {
               )}
 
               <div className="flex justify-between text-gray-600 dark:text-gray-400">
-                <span>Shipping</span>
-                <span className="text-emerald-600 font-medium">FREE</span>
+                <span>Delivery</span>
+                <span className={pricing.deliveryFee === 0 ? "font-medium text-emerald-600" : "font-medium text-gray-900 dark:text-white"}>
+                  {pricing.deliveryFee === 0 ? "FREE" : `₹${pricing.deliveryFee.toFixed(2)}`}
+                </span>
               </div>
+
+              {pricing.taxRate > 0 && (
+                <div className="flex justify-between text-gray-600 dark:text-gray-400">
+                  <span>{pricing.taxLabel} ({pricing.taxRate}%)</span>
+                  <span>₹{pricing.tax.toFixed(2)}</span>
+                </div>
+              )}
             </div>
 
             <hr className="my-4 border-gray-200 dark:border-gray-700" />
 
             <div className="flex justify-between text-lg font-bold text-gray-900 dark:text-white">
-              <span>Total Payable</span>
+              <span>Final Bill</span>
               <span>₹{finalTotal.toFixed(2)}</span>
             </div>
+            <p className="mt-2 text-right text-[11px] text-gray-500 dark:text-gray-400">
+              Includes delivery and applicable taxes
+            </p>
           </div>
         </div>
       </div>

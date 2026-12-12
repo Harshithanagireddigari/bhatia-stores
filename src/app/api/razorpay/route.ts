@@ -2,9 +2,10 @@ import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import { isRateLimited } from "@/lib/rate-limit";
 import { db } from "@/db";
-import { products, paymentOrders, offers } from "@/db/schema";
+import { products, paymentOrders, offers, storeSettings } from "@/db/schema";
 import { and, eq, gte, inArray, isNull, or } from "drizzle-orm";
 import { v4 as uuidv4 } from "uuid";
+import { calculateOrderPricing, getBillingSettings, type StoreControls } from "@/lib/order-pricing";
 
 export async function POST(req: Request) {
   try {
@@ -61,7 +62,14 @@ export async function POST(req: Request) {
       }
     }
 
-    const finalAmount = Math.max(0, subtotal - discount);
+    const [storeControl] = await db
+      .select({ value: storeSettings.value })
+      .from(storeSettings)
+      .where(eq(storeSettings.key, "store"))
+      .limit(1);
+    const billing = getBillingSettings((storeControl?.value || {}) as StoreControls);
+    const pricing = calculateOrderPricing({ subtotal, discount, billing });
+    const finalAmount = pricing.total;
 
     const keyId = process.env.RAZORPAY_KEY_ID || "";
     const keySecret = process.env.RAZORPAY_KEY_SECRET || "";
@@ -100,6 +108,9 @@ export async function POST(req: Request) {
       keyId,
       subtotal,
       discount,
+      deliveryFee: pricing.deliveryFee,
+      tax: pricing.tax,
+      taxLabel: pricing.taxLabel,
       finalAmount,
     });
   } catch (error) {

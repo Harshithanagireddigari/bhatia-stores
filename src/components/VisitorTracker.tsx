@@ -16,11 +16,15 @@ export default function VisitorTracker() {
 
     async function recordVisit() {
       try {
+        const currentPath =
+          typeof window !== "undefined"
+            ? `${window.location.pathname}${window.location.search}`
+            : pathname;
         const res = await fetch("/api/track-visit", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            path: pathname,
+            path: currentPath,
             referrer: typeof document !== "undefined" ? document.referrer : "",
           }),
         });
@@ -36,10 +40,21 @@ export default function VisitorTracker() {
       }
     }
 
-    recordVisit();
+    let idleId: number | null = null;
+    let timerId: ReturnType<typeof setTimeout> | null = null;
+
+    if (typeof window !== "undefined" && "requestIdleCallback" in window) {
+      idleId = window.requestIdleCallback(() => void recordVisit(), { timeout: 1200 });
+    } else {
+      timerId = setTimeout(() => void recordVisit(), 650);
+    }
 
     return () => {
       mounted = false;
+      if (idleId !== null && typeof window !== "undefined" && "cancelIdleCallback" in window) {
+        window.cancelIdleCallback(idleId);
+      }
+      if (timerId !== null) clearTimeout(timerId);
     };
   }, [pathname]);
 

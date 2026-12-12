@@ -7,11 +7,15 @@ import { getSessionUser } from "@/lib/auth";
 
 export async function GET() {
   try {
+    const user = await getSessionUser();
+    if (!user || user.role !== "admin") {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
+    }
     const list = await db.select().from(offers).orderBy(desc(offers.createdAt));
     return NextResponse.json(Array.isArray(list) ? list : []);
   } catch (error) {
     console.error("Error fetching offers:", error);
-    return NextResponse.json([]);
+    return NextResponse.json([], { status: 500 });
   }
 }
 
@@ -46,20 +50,34 @@ export async function POST(request: Request) {
 
 export async function PATCH(request: Request) {
   try {
+    const user = await getSessionUser();
+    if (!user || user.role !== "admin") {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
+    }
     const { id, isActive } = await request.json();
+    if (typeof id !== "string" || !id) {
+      return NextResponse.json({ error: "Offer ID is required" }, { status: 400 });
+    }
     await db.update(offers).set({ isActive: isActive ? 1 : 0 }).where(eq(offers.id, id));
     return NextResponse.json({ success: true });
-  } catch (error) {
+  } catch {
     return NextResponse.json({ error: "Update failed" }, { status: 500 });
   }
 }
 
 export async function DELETE(request: Request) {
   try {
+    const user = await getSessionUser();
+    if (!user || user.role !== "admin") {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
+    }
     const { id } = await request.json();
+    if (typeof id !== "string" || !id) {
+      return NextResponse.json({ error: "Offer ID is required" }, { status: 400 });
+    }
     await db.delete(offers).where(eq(offers.id, id));
     return NextResponse.json({ success: true });
-  } catch (error) {
+  } catch {
     return NextResponse.json({ error: "Delete failed" }, { status: 500 });
   }
 }

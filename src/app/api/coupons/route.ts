@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/db";
 import { coupons } from "@/db/schema";
 import { getSessionUser } from "@/lib/auth";
+import { cachedFetch, invalidateCache } from "@/lib/server-cache";
 import { eq, desc } from "drizzle-orm";
 import { v4 as uuidv4 } from "uuid";
 
@@ -10,16 +11,20 @@ export async function GET(req: Request) {
     const { searchParams } = new URL(req.url);
     const all = searchParams.get("all") === "true";
 
-    const query = db.select().from(coupons);
-    if (!all) {
-      query.where(eq(coupons.isActive, 1));
+    if (all) {
+      const user = await getSessionUser();
+      if (!user || user.role !== "admin") {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      }
+      const list = await db.select().from(coupons).orderBy(desc(coupons.createdAt));
+      return NextResponse.json(Array.isArray(list) ? list : []);
     }
 
-    const list = await query.orderBy(desc(coupons.createdAt));
+    const list = await cachedFetch("coupons:public", 60_000, () =>
+      db.select().from(coupons).where(eq(coupons.isActive, 1)).orderBy(desc(coupons.createdAt))
+    );
     const response = NextResponse.json(Array.isArray(list) ? list : []);
-    if (!all) {
-      response.headers.set("Cache-Control", "public, s-maxage=300, stale-while-revalidate=86400");
-    }
+    response.headers.set("Cache-Control", "public, s-maxage=300, stale-while-revalidate=86400");
     return response;
   } catch (error) {
     console.error("Error fetching coupons:", error);
@@ -75,6 +80,8 @@ export async function POST(req: Request) {
     };
 
     await db.insert(coupons).values(newCoupon);
+    invalidateCache("coupons:");
+    invalidateCache("assistant:");
     return NextResponse.json(newCoupon, { status: 201 });
   } catch (error) {
     console.error("Error creating coupon:", error);
@@ -109,6 +116,8 @@ export async function PATCH(req: Request) {
     if (updates.isActive !== undefined) formattedUpdates.isActive = updates.isActive ? 1 : 0;
 
     await db.update(coupons).set(formattedUpdates).where(eq(coupons.id, id));
+    invalidateCache("coupons:");
+    invalidateCache("assistant:");
     return NextResponse.json({ message: "Coupon updated successfully" });
   } catch (error) {
     console.error("Error updating coupon:", error);
@@ -131,6 +140,8 @@ export async function DELETE(req: Request) {
     }
 
     await db.delete(coupons).where(eq(coupons.id, id));
+    invalidateCache("coupons:");
+    invalidateCache("assistant:");
     return NextResponse.json({ message: "Coupon deleted" });
   } catch (error) {
     console.error("Error deleting coupon:", error);

@@ -131,7 +131,7 @@ export default function OrdersPage() {
               <span className="flex h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
             </div>
             <h1 className="font-serif text-3xl font-bold text-stone-900 dark:text-white">
-              My Orders
+              My Account
             </h1>
             <p className="mt-1 text-xs text-stone-600 dark:text-stone-300">
               Track live dispatch updates and order progress in real-time.

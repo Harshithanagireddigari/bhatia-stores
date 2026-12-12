@@ -13,8 +13,9 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const isAdmin = pathname?.startsWith("/admin");
   const isDelivery = pathname?.startsWith("/delivery-agents");
+  const isHelper = pathname?.startsWith("/helper");
 
-  if (isAdmin || isDelivery) {
+  if (isAdmin || isDelivery || isHelper) {
     return <div className="min-h-screen">{children}</div>;
   }
 

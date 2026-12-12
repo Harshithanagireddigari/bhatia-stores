@@ -1,11 +1,18 @@
 import { NextResponse } from "next/server";
 import { db } from "@/db";
 import { deliveryAgents, deliveryAssignments, orders } from "@/db/schema";
+import { getSessionUser } from "@/lib/auth";
+import { isRateLimited } from "@/lib/rate-limit";
 import { eq, desc } from "drizzle-orm";
 import { v4 as uuidv4 } from "uuid";
 
 // GET: Fetch delivery agents OR assigned orders for a delivery agent
 export async function GET(req: Request) {
+  const user = await getSessionUser();
+  if (!user || user.role !== "admin") {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
+  }
+
   try {
     const { searchParams } = new URL(req.url);
     const agentId = searchParams.get("agentId");
@@ -50,6 +57,14 @@ export async function GET(req: Request) {
 
 // POST: Add a new delivery agent OR assign an order to an agent
 export async function POST(req: Request) {
+  const user = await getSessionUser();
+  if (!user || user.role !== "admin") {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
+  }
+  if (await isRateLimited(req, "delivery-agents-write", 30, 15 * 60_000)) {
+    return NextResponse.json({ error: "Too many requests. Please try again later." }, { status: 429 });
+  }
+
   try {
     const body = await req.json();
     const { action, name, phone, email, vehicleNumber, orderId, agentId } = body;
@@ -99,6 +114,11 @@ export async function POST(req: Request) {
 }
 
 export async function DELETE(req: Request) {
+  const user = await getSessionUser();
+  if (!user || user.role !== "admin") {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
+  }
+
   try {
     const { searchParams } = new URL(req.url);
     const id = searchParams.get("id");

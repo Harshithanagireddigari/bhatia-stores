@@ -1,11 +1,22 @@
 import { NextResponse } from "next/server";
 import { db } from "@/db";
 import { deliveryAssignments, orders, notifications } from "@/db/schema";
+import { getSessionUser } from "@/lib/auth";
+import { isRateLimited } from "@/lib/rate-limit";
+import { dispatchOtpNotification } from "@/lib/otp-delivery";
 import { sendCustomerOrderWhatsAppSMS, formatOrderWhatsAppMessage, getWhatsAppUrl } from "@/lib/whatsapp-sms";
 import { eq } from "drizzle-orm";
 import { v4 as uuidv4 } from "uuid";
 
 export async function POST(req: Request) {
+  const user = await getSessionUser();
+  if (!user || user.role !== "admin") {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
+  }
+  if (await isRateLimited(req, "delivery-status-update", 30, 15 * 60_000)) {
+    return NextResponse.json({ error: "Too many status updates. Please try again later." }, { status: 429 });
+  }
+
   try {
     const { assignmentId, orderId, newStatus, statusNotes, proofImageUrl, otp } = await req.json();
 
@@ -82,6 +93,25 @@ export async function POST(req: Request) {
       isRead: 0,
     });
 
+    // Automatically send Delivery OTP directly to customer's Gmail/Email & Phone SMS when Out for Delivery
+    let resolvedDeliveryOtp: string | undefined;
+    if (newStatus === "out_for_delivery" || newStatus === "shipped") {
+      const asgnRows = assignmentId
+        ? await db.select().from(deliveryAssignments).where(eq(deliveryAssignments.id, assignmentId)).limit(1)
+        : await db.select().from(deliveryAssignments).where(eq(deliveryAssignments.orderId, orderId)).limit(1);
+      resolvedDeliveryOtp = asgnRows[0]?.deliveryOtp || undefined;
+      if (resolvedDeliveryOtp) {
+        await dispatchOtpNotification({
+          email: order.customerEmail,
+          phone: order.phone,
+          name: order.customerName,
+          otpCode: resolvedDeliveryOtp,
+          purpose: "delivery",
+          orderId: order.id,
+        }).catch((err) => console.warn("Auto delivery OTP dispatch warning:", err));
+      }
+    }
+
     // Automatically send WhatsApp & Email message to customer
     await sendCustomerOrderWhatsAppSMS({
       phone: order.phone,
@@ -89,6 +119,11 @@ export async function POST(req: Request) {
       orderId: order.id,
       totalAmount: order.total,
       itemsCount: 1,
+      status: newStatus,
+      paymentMethod: order.razorpayPaymentId === "cash_on_delivery" ? "Cash on Delivery" : "Online Prepaid",
+      address: order.address,
+      city: order.city,
+      deliveryOtp: resolvedDeliveryOtp,
     });
 
     const waText = formatOrderWhatsAppMessage({
